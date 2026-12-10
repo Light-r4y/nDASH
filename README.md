@@ -20,7 +20,7 @@ and screens are switched with swipes.
 | | What |
 |---|---|
 | 🖥️ | 800×480 RGB panel, LVGL 9, two frame buffers in PSRAM, no tearing |
-| 🎨 | Three ready screens out of the box (main, tuning, drive; the generator is `tools/mk_default_layout.py`). Screens built from a JSON layout: dials (background picture, needle line or picture, ticks, pivot), tiles, numbers, text, bars, segment strips; colours of a tile (background / accent / border) can follow the zone of its signal; a zone has a "panel" flag: a red limit fills the panel, an amber warning only colours the number |
+| 🎨 | Four ready screens out of the box (main, tuning, drive, PDM; the generator is `tools/mk_default_layout.py`). Screens built from a JSON layout: dials (background picture, needle line or picture, ticks, pivot), tiles, numbers, text, bars, segment strips; colours of a tile (background / accent / border) can follow the zone of its signal; a zone has a "panel" flag: a red limit fills the panel, an amber warning only colours the number |
 | 🔤 | 18 fonts of the RD set (Orbitron, Michroma, Russo One, Jura, Black Ops One, Segment7) flashed to the media partition; your own fonts and pictures are uploaded on the "Media" page |
 | 📏 | Units on the Home page: absolute pressure kPa / inHg, boost bar / psi (vacuum in inHg), temperature °C / °F; a signal opts in with the "Pressure" field or the "Temp" checkbox of the signal table |
 | 👆 | GT911 touch: swipe left/right switches screens, brightness is remembered |
@@ -33,11 +33,11 @@ and screens are switched with swipes.
 
 ## What it looks like
 
-The three screens that come with the firmware (before you change anything). These are not photos of the board but a
+The four screens that come with the firmware (before you change anything). These are not photos of the board but a
 render of the layout.
 
 <p align="center">
-<img src="docs/img/screen_1_main.png" width="270" alt="Main"> <img src="docs/img/screen_2_tuning.png" width="270" alt="Tuning"> <img src="docs/img/screen_3_drive.png" width="270" alt="Drive">
+<img src="docs/img/screen_1_main.png" width="270" alt="Main"> <img src="docs/img/screen_2_tuning.png" width="270" alt="Tuning"> <img src="docs/img/screen_3_drive.png" width="270" alt="Drive"> <img src="docs/img/screen_4_pdm.png" width="270" alt="PDM">
 </p>
 
 A red zone fills the panel of a tile, an amber one colours the number; the limits are examples, set your own on the
