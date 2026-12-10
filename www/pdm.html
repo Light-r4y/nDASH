@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>nDash - PDM</title>
+  <link rel="stylesheet" href="/bootstrap.min.css">
+  <link rel="stylesheet" href="/fontawesome/css/all.min.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-title="title_pdm">
+<div id="nav"></div>
+<div class="container-fluid py-3 px-3 px-lg-4">
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header" data-i18n="pdm_cfg"></div>
+        <div class="card-body">
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" id="enabled">
+            <label class="form-check-label" for="enabled" data-i18n="pdm_enable"></label>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="base" data-i18n="pdm_base"></label>
+            <input class="form-control" id="base" placeholder="0x600">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="timeout" data-i18n="pdm_timeout"></label>
+            <input type="number" class="form-control" id="timeout" min="100" max="60000" step="100">
+          </div>
+          <button class="btn btn-accent" id="save"><i class="fas fa-check me-1"></i><span data-i18n="save"></span></button>
+          <button class="btn btn-outline-secondary" id="defaults"><i class="fas fa-arrow-rotate-left me-1"></i><span data-i18n="pdm_defaults"></span></button>
+          <div class="form-text mt-3" data-i18n="pdm_hint"></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header d-flex align-items-center"><span data-i18n="pdm_sys"></span><span class="badge ms-auto" id="sysBadge">-</span></div>
+        <div class="card-body"><dl class="kv" id="sys"><dt>...</dt><dd></dd></dl></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+      <span data-i18n="pdm_channels"></span>
+      <span class="small text-muted" id="chState"></span>
+      <button class="btn btn-sm btn-accent ms-auto" id="saveNames"><i class="fas fa-check me-1"></i><span data-i18n="pdm_save_names"></span></button>
+    </div>
+    <div class="card-body">
+      <p class="text-muted small" data-i18n="pdm_channels_hint"></p>
+      <div class="table-responsive">
+      <table class="can-map stack" id="chTable">
+        <thead><tr>
+          <th data-i18n="pdm_col_ch"></th><th data-i18n="pdm_col_name"></th><th data-i18n="pdm_col_state"></th>
+          <th data-i18n="pdm_col_current"></th><th data-i18n="pdm_col_error"></th><th data-i18n="pdm_col_switch"></th>
+        </tr></thead>
+        <tbody id="channels"></tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/i18n.js"></script>
+<script src="/nd.js"></script>
+<script src="/pdm.js"></script>
+</body>
+</html>

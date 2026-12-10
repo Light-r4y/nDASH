@@ -49,6 +49,8 @@ const DEFAULTS = {
   bar: { w: 300, h: 40, color: '#e0ff00', bg_color: '#393839', vertical: false, border_w: 3, border_color: '#ffffff', radius: 0,
          bg_opa: 0, mark_step: 0, mark_div: 1, mark_font: '26', mark_color: '#ffffff', mark_gap: 6, zone_color: false },
   segments: { w: 400, h: 24, color: '#35d07f', count: 14, gap: 4, radius: 3, start: 0, end: 0, off_color: '#2a2a2a', flash_above: 0, zone_color: false },
+  pdm: { w: 194, h: 112, channel: 1, font: '36', color: '#ffffff', bg_color: '#3a3a3a', border_w: 2, border_color: '#5a5a5a',
+         radius: 8, name_font: '20', name_color: '#9e9e9e', on_color: '#35d07f', off_color: '#5a5a5a', err_color: '#ff2a2a' },
 };
 
 // Pictures: the needles built into the firmware and the .bin files of the media partition (loaded in load()).
@@ -127,6 +129,15 @@ const SCHEMA = {
     ['ed_g_lamps', [['color', 'ed_lit_color', 'color'], ['off_color', 'ed_off_color', 'color'], N('start', 'ed_seg_start', null, null, 'any'),
       N('end', 'ed_seg_end', null, null, 'any'), N('flash_above', 'ed_flash_above', null, null, 'any')]],
   ],
+  pdm: [
+    ['ed_g_content', [N('channel', 'ed_pdm_channel', 1, 16), ['text', 'ed_pdm_name', 'text']]],
+    ['ed_g_size', [N('w', 'ed_width', 40, 800), N('h', 'ed_height', 20, 480), N('radius', 'ed_radius', 0, 100),
+      ['bg_color', 'ed_panel_color', 'color']]],
+    ['ed_g_value', [['font', 'ed_value_font', 'font'], ['color', 'ed_value_color', 'color'],
+      ['name_font', 'ed_pdm_name_font', 'font'], ['name_color', 'ed_pdm_name_color', 'color']]],
+    ['ed_g_frame', [N('border_w', 'ed_border_w', 0, 20), ['border_color', 'ed_border_color', 'color'],
+      ['on_color', 'ed_pdm_on', 'color'], ['off_color', 'ed_pdm_off', 'color'], ['err_color', 'ed_pdm_err', 'color']]],
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -140,6 +151,9 @@ let tab = 'widget';
 let sample = 0.6;        // 0..1, preview value of every signal
 let history = [];
 const openGroups = {};   // property groups the user opened
+// The widgets are held still (the lock button over the preview): a tap selects, but nothing
+// drags or resizes - on a phone a scroll over the preview does not move a widget then.
+let widgetsLocked = localStorage.getItem('nd_ed_lock') === '1';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -158,7 +172,7 @@ const isDirty = () => serialise() !== loaded;
 // The limits of the firmware (lnd_layout_check, common/config/layout.c): beyond them the frame rate
 // is no longer comfortable. Numbers and texts have no background of their own, so over a dial the
 // disc, the scale and the picture under them would be redrawn with every change.
-const MAX_LIVE = 14, MAX_DIALS = 2;
+const MAX_LIVE = 16, MAX_DIALS = 2;
 const nameDigits = (name, dflt) => { const m = /(\d+)$/.exec(name || ''); return m ? Number(m[1]) : dflt; };
 
 // The first problem of a layout: { key, screen, widget } or null.
@@ -238,10 +252,12 @@ function zoneOf(sd, v) {
   return null;
 }
 function zoneColour(sd, v) { const z = zoneOf(sd, v); return z ? z.color : null; }
-// The pressure units of the dash (Home page): the signals marked "pressure" are shown in them, as on the dash (units.c).
-let units = { baro: 'kpa', boost: 'bar' };
+// The display units of the dash (Home page): the signals marked "pressure" or "temp" are shown in them, as on the dash (units.c).
+let units = { baro: 'kpa', boost: 'bar', temp: 'c' };
 function pconv(sd, kpa) {
-  if (!sd || !sd.pressure) return null;
+  if (!sd) return null;
+  if (sd.temp) return units.temp === 'f' ? { v: kpa * 1.8 + 32, unit: '°F', dec: sd.decimals || 0 } : { v: kpa, unit: '°C', dec: sd.decimals || 0 };
+  if (!sd.pressure) return null;
   if (sd.pressure === 'abs') return units.baro === 'inhg' ? { v: kpa * 0.2952999, unit: 'inHg', dec: 2 } : { v: kpa, unit: 'kPa', dec: 0 };
   const g = kpa - 101.325;
   if (units.boost === 'psi') return g >= 0 ? { v: g * 0.1450377, unit: 'psi', dec: 1 } : { v: g * 0.2952999, unit: 'inHg', dec: 1 };
@@ -426,11 +442,25 @@ function buildSegments(w) {
   return wrap;
 }
 
-const BUILD = { tile: buildTile, value: buildValue, text: buildText, dial: buildDial, bar: buildBar, segments: buildSegments };
+function buildPdm(w) {
+  const g = (k) => val(w, k);
+  const W = g('w'), H = g('h'), bw = g('border_w');
+  const box = el('div', `width:${W}px;height:${H}px;border-radius:${g('radius')}px;background:${g('bg_color')};` +
+    `border:${bw}px solid ${g('border_color')};box-sizing:border-box;position:absolute;overflow:hidden`);
+  box.appendChild(el('div', `position:absolute;left:0;top:0;width:6px;height:100%;background:${g('on_color')}`));
+  box.appendChild(el('div', `position:absolute;left:16px;top:6px;${fontCss(g('name_font'))};color:${g('name_color')};white-space:nowrap`,
+    w.text || 'CH' + (g('channel') || 1)));
+  box.appendChild(el('div', `position:absolute;left:6px;width:${Math.max(1, W - 6 - 2 * bw)}px;top:50%;transform:translateY(-35%);text-align:center;` +
+    `${fontCss(g('font'))};color:${g('color')};white-space:nowrap;overflow:hidden`, '12.4'));
+  box.appendChild(el('div', `position:absolute;right:10px;bottom:4px;${fontCss(g('name_font'))};color:${g('name_color')}`, 'A'));
+  return box;
+}
+
+const BUILD = { tile: buildTile, value: buildValue, text: buildText, dial: buildDial, bar: buildBar, segments: buildSegments, pdm: buildPdm };
 
 function widgetSize(w) {
   const g = (k) => val(w, k);
-  if (w.type === 'tile' || w.type === 'bar' || w.type === 'segments') return [g('w'), g('h')];
+  if (w.type === 'tile' || w.type === 'bar' || w.type === 'segments' || w.type === 'pdm') return [g('w'), g('h')];
   if (w.type === 'dial') return [g('w'), g('w')];
   const h = Math.round(fontPx(g('font')) * 1.2);
   if (w.type === 'value') return [g('w'), h];
@@ -448,17 +478,20 @@ function fitStage() {
 function renderStage() {
   stage.innerHTML = '';
   stage.style.background = screen().bg_color || '#000000';
+  stage.classList.toggle('locked', widgetsLocked);
   widgets().forEach((w, i) => {
-    const wrap = el('div', `position:absolute;left:${w.x || 0}px;top:${w.y || 0}px;cursor:move`);
+    const wrap = el('div', `position:absolute;left:${w.x || 0}px;top:${w.y || 0}px;cursor:${widgetsLocked ? 'default' : 'move'}`);
     wrap.dataset.i = i;
     wrap.appendChild((BUILD[w.type] || buildText)(w));
     if (i === sel) {
       const [W, H] = widgetSize(w);
       wrap.appendChild(el('div', `position:absolute;left:0;top:0;width:${W}px;height:${H}px;outline:2px dashed #35d0ff;pointer-events:none`));
-      const hs = Math.max(14, 30 / (Number(stage.dataset.k) || 1));   // 30 screen px even when the stage is scaled down
-      const h = el('div', `position:absolute;left:${W - hs / 2}px;top:${H - hs / 2}px;width:${hs}px;height:${hs}px;background:#35d0ff;cursor:nwse-resize;border-radius:${hs / 4}px`);
-      h.dataset.handle = '1';
-      wrap.appendChild(h);
+      if (!widgetsLocked) {
+        const hs = Math.max(14, 30 / (Number(stage.dataset.k) || 1));   // 30 screen px even when the stage is scaled down
+        const h = el('div', `position:absolute;left:${W - hs / 2}px;top:${H - hs / 2}px;width:${hs}px;height:${hs}px;background:#35d0ff;cursor:nwse-resize;border-radius:${hs / 4}px`);
+        h.dataset.handle = '1';
+        wrap.appendChild(h);
+      }
     }
     stage.appendChild(wrap);
   });
@@ -480,6 +513,21 @@ $('sweep').addEventListener('change', (e) => {
   }
 });
 
+// The lock button: holds the widgets still (pointerdown above only selects then), so a scroll
+// over the preview on a phone does not move anything. Remembered in localStorage.
+function renderLock() {
+  const b = $('lockWidgets');
+  b.className = 'btn btn-sm ' + (widgetsLocked ? 'btn-accent' : 'btn-outline-light');
+  b.innerHTML = `<i class="fas ${widgetsLocked ? 'fa-lock' : 'fa-lock-open'}"></i>`;
+}
+$('lockWidgets').addEventListener('click', () => {
+  widgetsLocked = !widgetsLocked;
+  localStorage.setItem('nd_ed_lock', widgetsLocked ? '1' : '0');
+  renderLock();
+  renderStage();
+});
+renderLock();
+
 // ---------------------------------------------------------------------------
 // Dragging
 // ---------------------------------------------------------------------------
@@ -490,6 +538,10 @@ stage.addEventListener('pointerdown', (e) => {
   const wrap = e.target.closest('[data-i]');
   if (!wrap) { sel = -1; renderStage(); renderPanel(); return; }
   const i = Number(wrap.dataset.i);
+  if (widgetsLocked) {                       // held: a tap only selects; the page may scroll on
+    if (sel !== i) { sel = i; renderStage(); renderPanel(); }
+    return;
+  }
   const resize = e.target.dataset && e.target.dataset.handle === '1';
   if (sel !== i) { sel = i; renderStage(); renderPanel(); }
   const w = widgets()[i];
@@ -503,7 +555,7 @@ stage.addEventListener('pointermove', (e) => {
   const dx = Math.round((e.clientX - drag.sx) / k), dy = Math.round((e.clientY - drag.sy) / k);
   const w = widgets()[drag.i];
   if (drag.resize) {
-    if (w.type === 'tile' || w.type === 'bar' || w.type === 'segments') { w.w = Math.max(10, snap(drag.w + dx, e.shiftKey)); w.h = Math.max(4, snap(drag.h + dy, e.shiftKey)); }
+    if (w.type === 'tile' || w.type === 'bar' || w.type === 'segments' || w.type === 'pdm') { w.w = Math.max(10, snap(drag.w + dx, e.shiftKey)); w.h = Math.max(4, snap(drag.h + dy, e.shiftKey)); }
     else if (w.type === 'dial') w.w = Math.max(100, snap(drag.w + Math.max(dx, dy), e.shiftKey));
     else if (w.type === 'value') w.w = Math.max(20, snap(drag.w + dx, e.shiftKey));
   } else { w.x = snap(drag.x + dx, e.shiftKey); w.y = snap(drag.y + dy, e.shiftKey); }
@@ -527,7 +579,9 @@ document.addEventListener('keydown', (e) => {
 function addWidget(type) {
   const firstSignal = (doc.signals && doc.signals[0]) ? doc.signals[0].name : '';
   const w = { type, x: 20, y: 20 };
-  if (type !== 'text') w.signal = firstSignal; else w.text = typeName('text');
+  if (type === 'pdm') w.channel = 1;                    // no signal: the channel of the PDM page
+  else if (type !== 'text') w.signal = firstSignal;
+  else w.text = typeName('text');
   widgets().push(w);
   sel = widgets().length - 1;
   tab = 'widget';
@@ -642,12 +696,13 @@ function panelWidget() {
       fields.map((s) => `<div class="${s[2] === 'num' || s[2] === 'color' || s[2] === 'select' || s[2] === 'font' ? 'col-6' : 'col-12'}">${inputFor(s, w, 'w')}</div>`).join('') +
       `</div></details>`;
   });
+  if (w.type === 'pdm') h += `<div class="form-text">${t('ed_pdm_hint')}</div>`;
   return h;
 }
 
 function panelList() {
   const items = widgets().map((w, i) => {
-    const what = w.type === 'text' ? esc(w.text || '') : esc(w.signal || '');
+    const what = w.type === 'text' ? esc(w.text || '') : (w.type === 'pdm' ? 'CH' + (val(w, 'channel') || 1) : esc(w.signal || ''));
     return `<a href="#" class="list-group-item list-group-item-action py-1 ${i === sel ? 'active' : ''}" data-pick="${i}">` +
       `<b>${typeName(w.type)}</b> <span class="small opacity-75">${what}</span>` +
       `<span class="float-end small opacity-75">${w.x || 0}, ${w.y || 0}</span></a>`;
@@ -685,8 +740,10 @@ function panelSignals() {
       `<div class="col-3"><input type="number" step="any" class="form-control form-control-sm" data-k="g:${i}:min" value="${s.min}" title="${t('ed_min')}"></div>` +
       `<div class="col-3"><input type="number" step="any" class="form-control form-control-sm" data-k="g:${i}:max" value="${s.max}" title="${t('ed_max')}"></div>` +
       `<div class="col-3"><input type="number" min="0" max="3" class="form-control form-control-sm" data-k="g:${i}:decimals" value="${s.decimals || 0}" title="${t('ed_decimals_short')}"></div>` +
-      `<div class="col-12"><select class="form-select form-select-sm" data-k="g:${i}:pressure" title="${t('ed_pressure')}">` +
-      ['', 'abs', 'boost'].map((k) => `<option value="${k}" ${(s.pressure || '') === k ? 'selected' : ''}>${t('ed_pressure_' + (k || 'none'))}</option>`).join('') + `</select></div>` +
+      `<div class="col-12 d-flex flex-wrap gap-3">` +
+      `<label class="form-check small mb-0" title="${t('ed_pressure_abs')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:pabs" ${s.pressure === 'abs' ? 'checked' : ''}> ${t('ed_pabs_short')}</label>` +
+      `<label class="form-check small mb-0" title="${t('ed_pressure_boost')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:pboost" ${s.pressure === 'boost' ? 'checked' : ''}> ${t('ed_pboost_short')}</label>` +
+      `<label class="form-check small mb-0" title="${t('ed_temp')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:temp" ${s.temp ? 'checked' : ''}> ${t('ed_temp_short')}</label></div>` +
       `</div>${nameBad ? `<div class="small text-danger mt-1">${t('ed_err_sig_name')}</div>` : ''}<div class="mt-2">${zones}` +
       `${(s.zones || []).length < 4 ? `<button class="btn btn-sm btn-outline-light" data-act="zoneAdd:${i}"><i class="fas fa-plus me-1"></i>${t('ed_add_zone')}</button>` : ''}</div></div>`;
   }).join('');
@@ -738,7 +795,10 @@ function setField(key, el) {
       s.name = v;
       if (v !== old) doc.screens.forEach((sc) => sc.widgets.forEach((w) => { if (w.signal === old) w.signal = v; }));   // widgets follow the rename
     } else if (parts[2] === 'min' || parts[2] === 'max' || parts[2] === 'decimals') s[parts[2]] = v === undefined ? 0 : v;
-    else if (parts[2] === 'pressure') { if (v) s.pressure = v; else delete s.pressure; }   // empty - no conversion
+    else if (parts[2] === 'pabs' || parts[2] === 'pboost') {   // the conversions are exclusive: one signal - one kind
+      if (v) { s.pressure = parts[2] === 'pabs' ? 'abs' : 'boost'; delete s.temp; } else delete s.pressure;
+    }
+    else if (parts[2] === 'temp') { if (v) { s.temp = true; delete s.pressure; } else delete s.temp; }
     else s[parts[2]] = v;
   } else if (parts[0] === 'z') {
     const z = doc.signals[Number(parts[1])].zones[Number(parts[2])];
@@ -841,7 +901,7 @@ async function load() {
   if (!r.ok) { toast(t('ed_err_load') + ': ' + errText(r), false); return; }
   doc = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
   const d = await api('GET', '/api/display');
-  if (d.ok) units = { baro: d.data.baro || 'kpa', boost: d.data.boost || 'bar' };
+  if (d.ok) units = { baro: d.data.baro || 'kpa', boost: d.data.boost || 'bar', temp: d.data.temp || 'c' };
   const m = await api('GET', '/api/media');
   mediaFiles = m.ok && m.data.files ? m.data.files.map((f) => f.name).filter((n) => n.endsWith('.bin')) : [];
   (m.ok && m.data.files ? m.data.files : []).forEach((f) => { mediaSizes[f.name] = f.size; });

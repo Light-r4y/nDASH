@@ -59,7 +59,13 @@ static bool parse_signal(const cJSON *j, lnd_signal_def_t *d)
   get_str(j, "unit", d->unit, sizeof(d->unit));
   char kind[8] = "";
   get_str(j, "pressure", kind, sizeof(kind));
-  d->pressure = strcmp(kind, "abs") == 0 ? LND_PRESSURE_ABS : (strcmp(kind, "boost") == 0 ? LND_PRESSURE_BOOST : LND_PRESSURE_NONE);
+  d->units = strcmp(kind, "abs") == 0 ? LND_UNIT_PRESSURE_ABS : (strcmp(kind, "boost") == 0 ? LND_UNIT_PRESSURE_BOOST : LND_UNIT_NONE);
+  bool temp = false;
+  get_bool(j, "temp", &temp);
+  if (temp)
+  {
+    d->units = LND_UNIT_TEMP;  // a signal is either a pressure or a temperature
+  }
   get_float(j, "min", &d->min);
   get_float(j, "max", &d->max);
   if (d->name[0] == '\0' || !(d->max > d->min))
@@ -246,6 +252,22 @@ static void parse_segments(const cJSON *j, lnd_widget_t *w)
   get_float(j, "flash_above", &s->flash_above);
 }
 
+static void parse_pdm(const cJSON *j, lnd_widget_t *w)
+{
+  lnd_pdmw_t *p = &w->pdm;
+  int v = w->channel;
+  get_int(j, "channel", 1, LND_PDM_CHANNELS, &v);
+  w->channel = (uint8_t)v;
+  get_u8(j, "border_w", 0, 20, &p->border_w);
+  get_u8(j, "radius", 0, 100, &p->radius);
+  get_color(j, "border_color", &p->border_color);
+  get_font(j, "name_font", p->name_font);
+  get_color(j, "name_color", &p->name_color);
+  get_color(j, "on_color", &p->on_color);
+  get_color(j, "off_color", &p->off_color);
+  get_color(j, "err_color", &p->err_color);
+}
+
 static void set_font(char dst[LND_FONT_NAME_LEN], const char *name)
 {
   strlcpy(dst, name, LND_FONT_NAME_LEN);
@@ -262,6 +284,7 @@ static bool parse_widget(const cJSON *j, lnd_widget_t *w)
   static const char *const names[] = {
       [LND_WIDGET_TILE] = "tile",   [LND_WIDGET_DIAL] = "dial", [LND_WIDGET_VALUE] = "value",
       [LND_WIDGET_TEXT] = "text",   [LND_WIDGET_BAR] = "bar",   [LND_WIDGET_SEGMENTS] = "segments",
+      [LND_WIDGET_PDM] = "pdm",
   };
   int t = -1;
   for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
@@ -368,6 +391,22 @@ static bool parse_widget(const cJSON *j, lnd_widget_t *w)
     w->seg.radius = 3;
     w->seg.off_color = 0x2A2A2A;
     break;
+  case LND_WIDGET_PDM:
+    w->w = 194;
+    w->h = 112;
+    w->channel = 1;
+    w->color = WHITE;
+    w->bg_color = 0x3A3A3A;
+    set_font(w->font, "36");
+    w->pdm.border_w = 2;
+    w->pdm.border_color = 0x5A5A5A;
+    w->pdm.radius = 8;
+    set_font(w->pdm.name_font, "20");
+    w->pdm.name_color = 0x9E9E9E;
+    w->pdm.on_color = 0x35D07F;
+    w->pdm.off_color = 0x5A5A5A;
+    w->pdm.err_color = 0xFF2A2A;
+    break;
   }
 
   int v;
@@ -418,6 +457,9 @@ static bool parse_widget(const cJSON *j, lnd_widget_t *w)
     break;
   case LND_WIDGET_SEGMENTS:
     parse_segments(j, w);
+    break;
+  case LND_WIDGET_PDM:
+    parse_pdm(j, w);
     break;
   default:
     break;
@@ -475,8 +517,8 @@ static bool parse(const char *json, lnd_layout_t *l)
       {
         continue;
       }
-      // a widget showing a signal needs the signal in the table
-      if (w->type != LND_WIDGET_TEXT && lnd_layout_find_signal(l, w->signal) == NULL)
+      // a widget showing a signal needs the signal in the table (text and pdm have none)
+      if (w->type != LND_WIDGET_TEXT && w->type != LND_WIDGET_PDM && lnd_layout_find_signal(l, w->signal) == NULL)
       {
         ESP_LOGW(TAG, "widget refers to unknown signal \"%s\", skipped", w->signal);
         continue;

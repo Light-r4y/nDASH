@@ -88,6 +88,8 @@ table.frames td.changed { color: var(--nd-accent); }
   width: 800px; height: 480px; position: relative; overflow: hidden; transform-origin: 0 0;
   background: #000; user-select: none; touch-action: none; outline: 1px solid var(--nd-border);
 }
+/* The widgets are locked: a finger on the preview scrolls the page instead of dragging. */
+#stage.locked { touch-action: pan-y; }
 .nav-tabs { border-bottom: 1px solid var(--nd-border); }
 .nav-tabs .nav-link { color: var(--nd-text-muted); border: 1px solid transparent; }
 .nav-tabs .nav-link:hover { color: var(--nd-text); border-color: transparent; }
@@ -216,6 +218,7 @@ details.prop-group[open] > summary { color: var(--nd-accent); }
 .sig-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .5rem .75rem; padding: .25rem .6rem .7rem; border-top: 1px solid var(--nd-border); padding-top: .6rem; }
 .sig-f { display: flex; flex-direction: column; gap: .15rem; margin: 0; }
 .sig-f > span { font-size: .72rem; color: var(--nd-text-muted); }
+.sig-apply { display: flex; align-items: flex-end; }
 .sig-chk { flex-direction: row; align-items: center; gap: .5rem; align-self: end; padding-bottom: .35rem; }
 .sig-chk > span { font-size: .85rem; color: var(--nd-text); }
 @media (max-width: 767.98px) { .sig-body { grid-template-columns: 1fr 1fr; } .sig-sum { flex-direction: column; gap: 0; } }

@@ -151,7 +151,11 @@ static bool card_mount(void)
   const esp_err_t err = lnd_board_sd_mount(LND_LOG_MOUNT_PATH);
   if (err != ESP_OK)
   {
-    ESP_LOGW(TAG, "No SD card: %s", esp_err_to_name(err));
+    // The SD driver needs small contiguous blocks of internal DMA RAM; when they are gone
+    // (ESP_ERR_NO_MEM with the Wi-Fi AP up) the numbers below tell how bad it is.
+    ESP_LOGW(TAG, "No SD card: %s (internal heap free %u, largest block %u, DMA largest %u)", esp_err_to_name(err),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
     publish(LND_LOG_NO_CARD, LND_LOG_ERR_MOUNT, true);
     return false;
   }

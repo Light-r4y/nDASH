@@ -4,6 +4,7 @@
 #include "fps_overlay.h"
 #include "layout.h"
 #include "overlay.h"
+#include "pdm.h"
 #include "screens.h"
 #include "settings.h"
 #include "signals.h"
@@ -25,6 +26,8 @@ static const char *TAG = "ui_task";
 #define OVERLAY_PERIOD_MS   250
 
 static atomic_int s_screen_step;  // asked for by lnd_ui_screen_step(), taken by the UI task
+static atomic_int s_tap_x, s_tap_y;  // asked for by lnd_ui_tap()
+static atomic_bool s_tap_pending;
 
 static lv_display_t *lvgl_start(void)
 {
@@ -74,6 +77,7 @@ static void ui_task(void *arg)
   lnd_layout_t *layout = malloc(sizeof(*layout));
   configASSERT(layout != NULL);
   uint32_t layout_gen = lnd_layout_generation();
+  uint32_t pdm_gen = lnd_pdm_generation();
   lnd_display_settings_t shown_units;
   lnd_settings_get_display(&shown_units);
   lnd_layout_copy(layout);
@@ -95,16 +99,15 @@ static void ui_task(void *arg)
     const int64_t now_ms = esp_timer_get_time() / 1000;
     lnd_signal_sim_step((uint32_t)now_ms);  // only while the demo is on
 
-    // The layout was changed (from the web): build the screen again.
-    // The pressure units were changed: the numbers and the scales are built in them.
     lnd_display_settings_t units;
     lnd_settings_get_display(&units);
     const bool units_changed = lnd_units_differ(&units, &shown_units);
     shown_units = units;
     const uint32_t gen = lnd_layout_generation();
-    if (gen != layout_gen || units_changed)
+    if (gen != layout_gen || units_changed || pdm_gen != lnd_pdm_generation())
     {
       layout_gen = gen;
+      pdm_gen = lnd_pdm_generation();
       lnd_layout_copy(layout);
       lvgl_port_lock(0);
       lnd_screens_rebuild(layout);
@@ -122,6 +125,13 @@ static void ui_task(void *arg)
       lnd_ui_toast(msg);
     }
 
+    if (atomic_exchange(&s_tap_pending, false))
+    {
+      lvgl_port_lock(0);
+      lnd_screens_tap(atomic_load(&s_tap_x), atomic_load(&s_tap_y));
+      lvgl_port_unlock();
+    }
+
     lvgl_port_lock(0);
     lnd_screens_update();
     if (now_ms - last_overlay_ms >= OVERLAY_PERIOD_MS)
@@ -136,6 +146,13 @@ static void ui_task(void *arg)
 void lnd_ui_screen_step(int delta)
 {
   atomic_fetch_add(&s_screen_step, delta);
+}
+
+void lnd_ui_tap(int x, int y)
+{
+  atomic_store(&s_tap_x, x);
+  atomic_store(&s_tap_y, y);
+  atomic_store(&s_tap_pending, true);
 }
 
 void lnd_ui_task_start(void)

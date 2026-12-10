@@ -189,10 +189,99 @@ state = {
     "brightness": 80,
     "baro": "kpa",
     "boost": "bar",
+    "temp": "c",
     "button_pin": 0,
     "wifi": {"ssid": "", "password": WIFI_PASS_DEFAULT},
     "sniff_t": 0.0,             # when the web last polled the sniffer
+    "pdm": None,                # saved PDM config (str); None - the defaults
+    "pdm_ch": None,             # the simulated channels (made by pdm_channels())
 }
+
+# The PDM (common/config/pdm.h of the dash): the defaults and 16
+# channels that pretend to be alive - currents wander, one channel is tripped, one blinks.
+PDM_JSON_MAX = 2048   # LND_PDM_JSON_MAX
+PDM_CHANNELS = 16     # LND_PDM_CHANNELS
+
+
+def pdm_default():
+    return {"version": 1, "enabled": True, "base_id": "0x600", "timeout": 1500,
+            "names": ["Fan", "Fuel pump", "Headlights", "Injector PSU", "Coil PSU", "Starter", "Horn", "Defroster",
+                      "Wipers", "Interior", "Cigar lighter", "Heated seats", "Pump 2", "Valve", "Spare 1", "Spare 2"]}
+
+
+def pdm_config():
+    """The current config as a dict; the saved JSON, or the defaults."""
+    if state["pdm"]:
+        try:
+            return json.loads(state["pdm"])
+        except ValueError:
+            pass
+    return pdm_default()
+
+
+def pdm_channels():
+    if state["pdm_ch"] is None:
+        state["pdm_ch"] = [{"on": i in (0, 1, 2, 3, 4), "mode": 1 if i in (0, 1, 2, 3, 4) else 0, "err": 0, "i": 0.0}
+                           for i in range(PDM_CHANNELS)]
+        state["pdm_ch"][6]["mode"] = 2   # the horn blinks
+        state["pdm_ch"][6]["on"] = True
+        state["pdm_ch"][9]["err"] = 1    # the interior light is tripped
+        state["pdm_ch"][9]["on"] = False
+        state["pdm_ch"][9]["mode"] = 0
+    return state["pdm_ch"]
+
+
+def pdm_state_payload():
+    cfg = pdm_config()
+    enabled = bool(cfg.get("enabled"))
+    names = list(cfg.get("names") or [])
+    t = time.time()
+    chs = []
+    for i, ch in enumerate(pdm_channels()):
+        want = 2.5 + (i % 5) * 1.7 + 1.5 * math.sin(t / 3 + i)
+        ch["i"] += (want - ch["i"]) * 0.3
+        on = ch["mode"] in (1, 2) and not ch["err"]
+        phys = on and (ch["mode"] == 1 or int(t * 2) % 2 == 0)
+        chs.append({"ch": i + 1, "name": names[i] if i < len(names) and names[i] else "CH%d" % (i + 1),
+                    "valid": enabled, "on": phys if enabled else False, "mode": ch["mode"], "err": ch["err"],
+                    "a": round(abs(ch["i"]), 2) if (enabled and on) else 0.0, "age": 40 if enabled else 0})
+    faults = 0
+    for i, ch in enumerate(pdm_channels()):
+        if ch["err"]:
+            faults |= 1 << i
+    return {"enabled": enabled,
+            "sys": {"valid": enabled, "batt": round(13.9 + 0.3 * math.sin(t / 7), 2), "a_sense": 0,
+                    "mcu": 41, "ext": 33, "faults": faults, "age": 40 if enabled else 0},
+            "ch": chs}
+
+
+def pdm_config_valid(text):
+    """lnd_pdm_apply_json: parse and check; True/False."""
+    if len(text) == 0 or len(text) > PDM_JSON_MAX:
+        return False
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(d, dict):
+        return False
+    v = d.get("base_id")
+    if isinstance(v, str):
+        try:
+            v = int(v, 0)
+        except ValueError:
+            return False
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not (0 <= v <= 0x7EE):
+        return False
+    if "timeout" in d and not (100 <= (d["timeout"] if isinstance(d["timeout"], (int, float)) else 0) <= 60000):
+        return False
+    if "names" in d:
+        if not isinstance(d["names"], list):
+            return False
+        for n in d["names"][:PDM_CHANNELS]:
+            if not isinstance(n, str) or len(n) > 15:
+                return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +299,7 @@ def layout_is_valid(text):
     return isinstance(screens, list) and any(isinstance(s, dict) for s in screens[:MAX_SCREENS])
 
 
-MAX_LIVE = 14    # LND_LAYOUT_MAX_LIVE
+MAX_LIVE = 16    # LND_LAYOUT_MAX_LIVE
 MAX_DIALS = 2    # LND_LAYOUT_MAX_DIALS
 MAX_WIDGETS = 24
 
@@ -727,7 +816,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if path == "/api/layout":
                 return self.send_json(state["layout"] or c_string_define(LAYOUT_DEFAULT_H, "LND_LAYOUT_DEFAULT_JSON"))
             if path == "/api/display":
-                return self.send_json({"brightness": state["brightness"], "has_brightness": True, "baro": state["baro"], "boost": state["boost"], "button_pin": state["button_pin"]})
+                return self.send_json({"brightness": state["brightness"], "has_brightness": True, "baro": state["baro"], "boost": state["boost"], "temp": state["temp"], "button_pin": state["button_pin"]})
             if path == "/api/wifi":
                 w = state["wifi"]
                 return self.send_json({"ssid": w["ssid"] or default_ap_ssid(), "default_ssid": default_ap_ssid(),
@@ -738,6 +827,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(state["can_map"] or c_string_define(CAN_MAP_DEFAULT_H, "LND_CAN_MAP_DEFAULT_JSON"))
             if path == "/api/can/frames":
                 return self.send_json(fake_frames_payload())
+            if path == "/api/pdm":
+                return self.send_json(state["pdm"] or json.dumps(pdm_default()))
+            if path == "/api/pdm/state":
+                return self.send_json(pdm_state_payload())
         self.send_error(404)
 
     # ---- POST /api/* ------------------------------------------------------
@@ -785,7 +878,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 data = self.read_json(128)
                 if data is None:
                     return
-                if not isinstance(data, dict) or not ({"brightness", "baro", "boost", "button_pin"} & set(data)):
+                if not isinstance(data, dict) or not ({"brightness", "baro", "boost", "temp", "button_pin"} & set(data)):
                     return self.send_text(400, "Nothing to set")
                 if "brightness" in data:
                     v = data["brightness"]
@@ -795,13 +888,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     return self.send_text(400, "baro must be kpa or inhg")
                 if "boost" in data and data["boost"] not in ("bar", "psi"):
                     return self.send_text(400, "boost must be bar or psi")
+                if "temp" in data and data["temp"] not in ("c", "f"):
+                    return self.send_text(400, "temp must be c or f")
                 if "button_pin" in data:
                     p = data["button_pin"]
                     if (not isinstance(p, int) or isinstance(p, bool) or p < 0 or p > 48
                             or (p != 0 and (22 <= p <= 37 or p in (19, 20, 4, 6)))):
                         return self.send_text(400, "This GPIO is used by the board or the chip (panel, touch, CAN, SD, flash, USB)")
                     state["button_pin"] = p
-                for k in ("baro", "boost"):
+                for k in ("baro", "boost", "temp"):
                     if k in data:
                         state[k] = data[k]
                 if "brightness" in data:
@@ -857,6 +952,38 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if not check_auth(self):
                     return
                 state["can_map"] = None
+                return self.send_json({"status": "success"})
+            if path == "/api/pdm":
+                if not check_auth(self):
+                    return
+                raw = self.read_body(PDM_JSON_MAX)
+                if raw is None:
+                    return
+                text = raw.decode("utf-8", "replace")
+                if not pdm_config_valid(text):
+                    return self.send_text(400, "Invalid PDM configuration")
+                state["pdm"] = text
+                return self.send_json({"status": "success"})
+            if path == "/api/pdm/reset":
+                if not check_auth(self):
+                    return
+                state["pdm"] = None
+                return self.send_json({"status": "success"})
+            if path == "/api/pdm/set":
+                if not check_auth(self):
+                    return
+                data = self.read_json(128)
+                if data is None:
+                    return
+                ch, on = data.get("ch"), data.get("on")
+                if not isinstance(ch, int) or isinstance(ch, bool) or not (1 <= ch <= PDM_CHANNELS) or not isinstance(on, bool):
+                    return self.send_text(400, "Need \"ch\" (1..16) and \"on\"")
+                if not pdm_config().get("enabled"):
+                    return self.send_text(400, "The PDM is off (see the PDM page)")
+                c = pdm_channels()[ch - 1]
+                c["mode"] = 1 if on else 0
+                if on:
+                    c["err"] = 0    # the reset sequence (0, then 1) clears the protection
                 return self.send_json({"status": "success"})
         self.send_error(404)
 

@@ -70,6 +70,10 @@
 #define LND_TOUCH_RELEASE_TICKS 3
 #define LND_SWIPE_MIN_PX 100
 #define LND_SWIPE_MAX_MS 900
+// A touch that moved less than this and was released sooner is a tap: it goes to the
+// widgets of the current screen (the PDM channel switches, tasks/ui/screens.c).
+#define LND_TAP_MAX_PX 30
+#define LND_TAP_MAX_MS 600
 #define LND_BRIGHTNESS_SWIPE_PCT 10
 #define LND_BRIGHTNESS_SAVE_DELAY_MS 3000
 
@@ -98,7 +102,9 @@
 // A bench command marked "stopped only" is refused while the rpm signal shows more than this.
 #define LND_BENCH_RUNNING_RPM 100
 
-// webcfg_task: the access point and the HTTP server, brought up on request.
+// webcfg_task: the HTTP server is up from the boot (its task stack needs a contiguous block of
+// internal RAM, which is only guaranteed to exist early - see webcfg_task.c); the Wi-Fi access
+// point itself comes up on request and the radio stays off until then.
 #define LND_WEBCFG_TASK_STACK 4096
 #define LND_WEBCFG_TASK_PRIORITY 2
 #define LND_WEBCFG_TASK_CORE 0
@@ -152,6 +158,30 @@
 #define LND_CAN_SNIFFER_ACTIVE_MS 3000
 
 // ------------------------------------------------------------------
+// PDM (Light-r4y's power distribution module): status frames are listened to and
+// on/off commands are sent by the protocol of its can_task (11-bit IDs):
+//   base     - system frame: batt_mV(u16 BE), a_sense(i16), mcu_C(i8), ext_C(i8), fault_mask(u16 BE)
+//   base+N   - channel N (1..16): flags(u8), current_mA(u16 BE);
+//              flags: bit0 on, bit1 fault, bits2-3 mode (0 off, 1 on, 2 blink), bits4-5 error
+//              (0 none, 1 overcurrent, 2 open load, 3 short circuit)
+//   base+17  - control frame we send, DLC 4: mask(u16 BE), value(u16 BE), bit N-1 = channel N.
+//              The PDM applies only a CHANGE of a bit against the previous control frame;
+//              a tripped protection is reset by sending 0 and then 1 (LND_PDM_CMD_GAP_MS apart).
+// ------------------------------------------------------------------
+#define LND_PDM_CHANNELS 16
+#define LND_PDM_NAME_LEN 16  // a channel name in the config (up to 15 characters)
+#define LND_PDM_CONTROL_ID_OFFSET 17
+#define LND_PDM_BASE_ID_DEFAULT 0x600
+#define LND_PDM_BASE_ID_MAX 0x7EE  // + LND_PDM_CONTROL_ID_OFFSET must stay inside 11 bits
+// A channel counts as "no data" when its frame has not come for this long (the PDM
+// broadcasts every 20..5000 ms, its default is 100).
+#define LND_PDM_TIMEOUT_DEFAULT_MS 1500
+// The pause between the "0" and the "1" of the protection-reset sequence.
+#define LND_PDM_CMD_GAP_MS 100
+#define LND_PDM_NVS_KEY "pdm"
+#define LND_PDM_JSON_MAX 2048
+
+// ------------------------------------------------------------------
 // Screen
 // ------------------------------------------------------------------
 // Backlight in the settings, %. Below the minimum the screen is practically dark, so
@@ -168,7 +198,8 @@
 #define LND_LAYOUT_MAX_WIDGETS 24
 // Widgets that change (everything but static text) on one screen, and dials: more than this does not
 // keep the frame rate comfortable (README, "Производительность"); the layout is refused above it.
-#define LND_LAYOUT_MAX_LIVE 14
+// 16 - a full PDM screen (16 channel switches).
+#define LND_LAYOUT_MAX_LIVE 16
 #define LND_LAYOUT_MAX_DIALS 2
 // The layout, the settings and the CAN table are one JSON blob each in NVS.
 #define LND_CONFIG_NVS_NAMESPACE "lnd_cfg"

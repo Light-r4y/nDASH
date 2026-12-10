@@ -42,13 +42,17 @@
         <div class="card-header" data-i18n="home_units"></div>
         <div class="card-body">
           <div class="row g-3">
-            <div class="col-sm-6">
+            <div class="col-sm-4">
               <label class="form-label small" for="unitBaro" data-i18n="home_unit_baro"></label>
               <select class="form-select form-select-sm" id="unitBaro"><option value="kpa">kPa</option><option value="inhg">inHg</option></select>
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-4">
               <label class="form-label small" for="unitBoost" data-i18n="home_unit_boost"></label>
               <select class="form-select form-select-sm" id="unitBoost"><option value="bar">bar</option><option value="psi">psi / inHg</option></select>
+            </div>
+            <div class="col-sm-4">
+              <label class="form-label small" for="unitTemp" data-i18n="home_unit_temp"></label>
+              <select class="form-select form-select-sm" id="unitTemp"><option value="c">°C</option><option value="f">°F</option></select>
             </div>
           </div>
           <div class="form-text" data-i18n="home_units_hint"></div>
@@ -101,6 +105,7 @@ async function loadBrightness() {
   document.getElementById('brightVal').textContent = r.data.brightness;
   document.getElementById('unitBaro').value = r.data.baro || 'kpa';
   document.getElementById('unitBoost').value = r.data.boost || 'bar';
+  document.getElementById('unitTemp').value = r.data.temp || 'c';
   document.getElementById('btnPin').value = r.data.button_pin | 0;
 }
 
@@ -110,8 +115,8 @@ document.getElementById('btnPin').addEventListener('change', async (e) => {
   if (r.ok) toast(t('home_units_saved')); else { toast(errText(r), false); loadBrightness(); }
 });
 
-// The pressure units: at once, the screen is built again in them.
-for (const [id, key] of [['unitBaro', 'baro'], ['unitBoost', 'boost']]) {
+// The units: at once, the screen is built again in them.
+for (const [id, key] of [['unitBaro', 'baro'], ['unitBoost', 'boost'], ['unitTemp', 'temp']]) {
   document.getElementById(id).addEventListener('change', async (e) => {
     const r = await api('POST', '/api/display', { [key]: e.target.value });
     if (r.ok) toast(t('home_units_saved')); else toast(errText(r), false);

@@ -11,7 +11,8 @@ nDash-v<VERSION>-<BOARD>/ (and a .zip of it). A package holds:
   - update.bat / update.sh: only the app and the web interface (the board keeps its saved
     layout, CAN table, settings and uploaded pictures);
   - ota/: the same app and web images for the /ota page of the dash (no cable needed);
-  - manifest.json (version, git commit, build time, console, sizes, sha256), SHA256SUMS.txt, README.md.
+  - manifest.json (version, git commit, build time, console, sizes, sha256), SHA256SUMS.txt,
+    README.md (English) and README_RU.md (Russian).
 
 Each board is built into its own directory build_release/<board>/ with its own sdkconfig, so the
 release never touches (or inherits settings from) the ordinary development build/ directory and
@@ -126,6 +127,40 @@ python3 -m esptool --chip {chip} -p "$PORT" -b 460800 \\
 """
 
 README = """# nDash {version} - {board}
+
+**English** | [ Pусский](README_RU.md)
+
+nDash dashboard firmware for the **{board}** board (console: {console}). Built {built} from
+commit `{commit}`.
+
+## What is in the folder
+
+| File | What for |
+|---|---|
+| `install.bat` / `install.sh` | **Full flash**: bootloader, partition table, the app, the web interface and the built-in pictures. For a new board or after a partition table change. The settings, the layout and the CAN table (NVS) are kept; pictures uploaded through the web are replaced with the built-in ones |
+| `update.bat` / `update.sh` | **Update**: only the app and the web interface. The layout, the CAN table, the settings and the uploaded pictures stay |
+| `ota/` | The same images for an update **without a cable**: the `http://192.168.4.1/ota` page (the access point comes up on a long press of BOOT) |
+| `manifest.json`, `SHA256SUMS.txt` | Version, commit, sizes and checksums |
+
+## Flashing over the cable
+
+Connect the board over USB and run `install.bat` (or `update.bat`) by double-clicking: `esptool.exe` is next to it,
+nothing to install. The port is found automatically; if not - `install.bat COM5`. On Linux/macOS: `./install.sh /dev/ttyUSB0`
+(Python 3 needed, the `esptool` package installs itself).
+
+## Updating over Wi-Fi
+
+1. Hold the BOOT button for 2 seconds: the dash brings up the access point, its name and password appear on the screen.
+2. Connect and open `http://192.168.4.1/ota`.
+3. Upload `ota/{app_name}` into the app block, then `ota/{www_name}` into the web interface block.
+   The app is checked at the next start: if the new version does not start, the board returns to the previous one by itself.
+
+The app image is built for the **{board}** board exactly: a firmware of another board would drive the wrong pins.
+"""
+
+README_RU = """# nDash {version} - {board}
+
+[English](README.md) | **Русский**
 
 Прошивка приборной панели nDash для платы **{board}** (консоль: {console}). Собрана {built} из
 коммита `{commit}`.
@@ -286,8 +321,10 @@ def package(board, version, build_dir, make_zip):
 
     built = datetime.now().strftime("%Y-%m-%d %H:%M")
     commit = git_commit()
-    write_text(out_dir / "README.md", README.format(version=version, board=board, console=CONSOLE.get(board, "usb"), built=built,
-                                                    commit=commit, app_name=app_name, www_name=www_name))
+    fmt = dict(version=version, board=board, console=CONSOLE.get(board, "usb"), built=built,
+               commit=commit, app_name=app_name, www_name=www_name)
+    write_text(out_dir / "README.md", README.format(**fmt))
+    write_text(out_dir / "README_RU.md", README_RU.format(**fmt))
 
     files = sorted(p for p in out_dir.rglob("*") if p.is_file() and p.name not in ("manifest.json", "SHA256SUMS.txt"))
     sums = {str(p.relative_to(out_dir)).replace("\\", "/"): (p.stat().st_size, sha256(p)) for p in files}

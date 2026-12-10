@@ -8,14 +8,16 @@
 extern "C" {
 #endif
 
-// Pressure units of the display. The signals keep kPa (the log and the CAN table too); only what is
-// shown is converted, per signal ("pressure" in the signal table) and by the settings (display.baro,
-// display.boost):
-//   "abs"    absolute pressure: kPa or inHg
-//   "boost"  the signal is the absolute MAP: it is shown against the atmosphere (LND_ATMOSPHERE_KPA),
-//            in bar, or in psi with the vacuum (below the atmosphere) in inHg and negative, as on a
-//            boost / vacuum gauge
-// The decimals and the unit come from here; the widget's "div" and "unit" do not apply to such a signal.
+// Display units. The signals keep the base unit (the log and the CAN table too); only what is
+// shown is converted, per signal (lnd_signal_def_t.units: "pressure" / "temp" in the signal table)
+// and by the settings (display.baro, display.boost, display.temp):
+//   PRESSURE_ABS    absolute pressure: kPa or inHg
+//   PRESSURE_BOOST  the signal is the absolute MAP: it is shown against the atmosphere
+//                   (LND_ATMOSPHERE_KPA), in bar, or in psi with the vacuum (below the
+//                   atmosphere) in inHg and negative, as on a boost / vacuum gauge
+//   TEMP            the value is °C: shown as is, or as °F
+// The decimals and the unit come from here; the widget's "div" and "unit" do not apply to such a
+// signal (for temperatures the decimals are the signal's own).
 
 #define LND_ATMOSPHERE_KPA 101.325f
 
@@ -25,8 +27,10 @@ typedef struct {
   uint8_t decimals;
 } lnd_shown_t;
 
-// Converts a signal value. Returns false when nothing applies (pressure NONE): out is not touched.
-bool lnd_units_convert(lnd_pressure_t kind, const lnd_display_settings_t *u, float kpa, lnd_shown_t *out);
+// Converts a signal value (sig_decimals - the decimals of the signal, used by the conversions that
+// keep them). Returns false when nothing applies (kind NONE): out is not touched.
+bool lnd_units_convert(lnd_unit_kind_t kind, const lnd_display_settings_t *u, float value, uint8_t sig_decimals,
+                       lnd_shown_t *out);
 
 // The settings have changed in the way that needs the screen built again.
 bool lnd_units_differ(const lnd_display_settings_t *a, const lnd_display_settings_t *b);

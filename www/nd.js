@@ -189,12 +189,13 @@ const NAV_PAGES = [
   { href: '/layout.html', key: 'nav_screens', icon: 'fa-display' },
   { href: '/media.html', key: 'nav_media', icon: 'fa-image' },
   { href: '/can.html', key: 'nav_can', icon: 'fa-plug' },
+  { href: '/pdm.html', key: 'nav_pdm', icon: 'fa-car-battery' },
   { href: '/logs.html', key: 'nav_logs', icon: 'fa-sd-card' },
   { href: '/bench.html', key: 'nav_bench', icon: 'fa-screwdriver-wrench' },
   { href: '/access.html', key: 'nav_access', icon: 'fa-key' },
   { href: '/ota', key: 'nav_update', icon: 'fa-cloud-arrow-up' },
 ];
-const NAV_DIVIDE_AFTER = [2, 5];   // thin lines between the groups of the top bar
+const NAV_DIVIDE_AFTER = [2, 6];   // thin lines between the groups of the top bar
 const NAV_TABS = [0, 1, 3, 4];     // the tab bar of a phone; the others are under "More"
 
 function renderNavbar() {

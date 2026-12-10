@@ -22,10 +22,11 @@ and screens are switched with swipes.
 | 🖥️ | 800×480 RGB panel, LVGL 9, two frame buffers in PSRAM, no tearing |
 | 🎨 | Three ready screens out of the box (main, tuning, drive; the generator is `tools/mk_default_layout.py`). Screens built from a JSON layout: dials (background picture, needle line or picture, ticks, pivot), tiles, numbers, text, bars, segment strips; colours of a tile (background / accent / border) can follow the zone of its signal; a zone has a "panel" flag: a red limit fills the panel, an amber warning only colours the number |
 | 🔤 | 18 fonts of the RD set (Orbitron, Michroma, Russo One, Jura, Black Ops One, Segment7) flashed to the media partition; your own fonts and pictures are uploaded on the "Media" page |
-| 📏 | Pressure units on the Home page: absolute pressure kPa / inHg, boost bar / psi (vacuum in inHg); a signal opts in with the "Pressure" field of the signal table |
+| 📏 | Units on the Home page: absolute pressure kPa / inHg, boost bar / psi (vacuum in inHg), temperature °C / °F; a signal opts in with the "Pressure" field or the "Temp" checkbox of the signal table |
 | 👆 | GT911 touch: swipe left/right switches screens, brightness is remembered |
 | 🚌 | CAN (TWAI) reception with the rusEFI preset, signal table with zones and timeouts, web sniffer, demo generator |
 | 🧪 | **Bench**: rusEFI test commands from the web (coils, injectors, fuel pump, fans, relays, engine start/stop); sent at once, but refused while the engine is running; the table is editable |
+| 🔌 | **PDM**: the 16 channels of the Light-r4y's power distribution module on the dash — a channel widget shows the name and the current or the error, a tap on the screen switches the channel on/off (with the protection-reset sequence); the base CAN ID and the names are set on the "PDM" web page |
 | 💾 | **Log** to microSD in the MegaLogViewer format (`.mlg`), 20 Hz, all layout signals; start manually, at power-on or by a condition; download and delete on the "Logs" page |
 | 📶 | Wi-Fi access point on a long press of the button; the web interface is phone-friendly (tab bar), RU/EN |
 | 🔄 | Firmware and web-interface update via `/ota`, rollback of a failed update |
@@ -41,7 +42,7 @@ render of the layout.
 
 A red zone fills the panel of a tile, an amber one colours the number; the limits are examples, set your own on the
 "Signals" tab of the editor. The web interface is made for a phone first (the pictures are the mock server at 500 px width):
-Home, Screens (the editor with a preview), Media, CAN, Logs, Bench.
+Home, Screens (the editor with a preview), Media, CAN, PDM, Logs, Bench.
 
 <p align="center">
 <img src="docs/img/web_home.png" width="190" alt="Home"> <img src="docs/img/web_screens.png" width="190" alt="Screens"> <img src="docs/img/web_media.png" width="190" alt="Media">
@@ -146,14 +147,16 @@ idf.py -p COM9 flash monitor
 1. **Hold the button for two seconds** — the screen shows the network name, the password and the address.
 2. Join the network from a phone and open `http://192.168.4.1/`.
 3. **CAN** → turn on **Demo** → Apply: the values start moving.
-4. **Screens** — the layout editor with a preview; **Media** — pictures and fonts; **Logs** — microSD
-   recording; **Bench** — test commands; **Access** — the settings password and the Wi-Fi name and password.
+4. **Screens** — the layout editor with a preview; **Media** — pictures and fonts; **PDM** — the power
+   distribution module; **Logs** — microSD recording; **Bench** — test commands; **Access** — the settings
+   password and the Wi-Fi name and password.
 
 ### Controls
 
 | Action | Result |
 |---|---|
 | Swipe left / right | next / previous screen |
+| Tap on a PDM channel widget | switch the channel on/off |
 | Button, short press | brightness cycle: 100 → 60 → 30 → 10 → 100 % (remembered; the Waveshare 5" has no brightness control) |
 | Button, hold 2 s | Wi-Fi access point |
 | Button, hold 10 s | clear a forgotten settings password (a warning comes first) |
@@ -175,7 +178,7 @@ Rendering is software, the frame buffers are in PSRAM, so the cost of an element
 pixels. The panel clock (12 MHz on the LCD7) caps the rate at about 30 fps. To keep it comfortable the firmware
 and the editor reject a screen with:
 
-- more than **14 live widgets** (tile, number, dial, bar, segments; static text is free);
+- more than **16 live widgets** (tile, number, dial, bar, segments, PDM channel; static text is free);
 - more than **2 dials**;
 - a *number* or *text* widget over a dial (use a tile or the dial's own value and caption).
 
@@ -190,6 +193,22 @@ subsystem, index). The preset follows the rusEFI sources (coils `0x12`, injector
 outputs `0x16`, stop engine `0x24`); numbering can differ in an old ECU firmware, so the table is editable
 (stored in NVS, "rusEFI preset" restores it). Commands marked "stopped only" are refused with HTTP 409 while
 `rpm` is above 100.
+
+## PDM (power distribution module)
+
+The dash speaks the CAN protocol of the 16-channel PDM from  Light-r4y's project (standard 11-bit
+frames; the base ID is set on both sides, `0x600` by default): the system frame at the base ID (battery, temps,
+fault mask), one frame per channel at base+1 .. base+16 (flags + current in mA), and the control frame at base+17
+(`mask`, `value`, big-endian) that the dash sends when a channel is switched. The PDM applies only a *change* of a
+bit, so turning a channel on goes as the protection-reset sequence `0`, pause, `1`.
+
+The **PDM** web page holds the on/off switch of the whole thing, the base ID, the no-data timeout and the 16
+channel names, shows the live state and allows switching from the browser. On the dash a channel is a **"PDM
+channel" widget** (the editor has it): the name, the current or the error (overload / open load / short circuit),
+a state bar (green on, gray off, red error; it blinks with a blinking channel); a tap on the widget toggles the
+channel — taps are the only touch input the screens have, swipes still switch screens and brightness. The built-in
+layout has a ready 4×4 screen with all 16 channels. Switching needs the "normal" CAN mode; `common/config/pdm.h`
+documents the JSON and the frame layout.
 
 ## Log
 

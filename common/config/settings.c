@@ -59,7 +59,7 @@ static bool valid(const all_t *a)
   return a->can.bitrate >= 10000 && a->can.bitrate <= 1000000 &&
          (a->can.mode == LND_CAN_MODE_LISTEN_ONLY || a->can.mode == LND_CAN_MODE_NORMAL) &&
          a->display.brightness >= LND_BRIGHTNESS_MIN_PCT && a->display.brightness <= 100 &&
-         a->display.baro <= LND_BARO_INHG && a->display.boost <= LND_BOOST_PSI && a->display.button_pin <= 48 && a->log.mode <= LND_LOG_CONDITION &&
+         a->display.baro <= LND_BARO_INHG && a->display.boost <= LND_BOOST_PSI && a->display.temp <= LND_TEMP_F && a->display.button_pin <= 48 && a->log.mode <= LND_LOG_CONDITION &&
          a->log.stop_delay <= 3600 && wifi_valid(&a->wifi);
 }
 
@@ -105,6 +105,9 @@ static void parse(const char *json, all_t *a)
     get_str(d, "boost", unit, sizeof(unit));
     if (strcmp(unit, "bar") == 0) a->display.boost = LND_BOOST_BAR;
     else if (strcmp(unit, "psi") == 0) a->display.boost = LND_BOOST_PSI;
+    get_str(d, "temp", unit, sizeof(unit));
+    if (strcmp(unit, "c") == 0) a->display.temp = LND_TEMP_C;
+    else if (strcmp(unit, "f") == 0) a->display.temp = LND_TEMP_F;
   }
   const cJSON *lg = cJSON_GetObjectItemCaseSensitive(root, "log");
   if (lg != NULL)
@@ -148,6 +151,7 @@ static char *to_json(const all_t *a, bool with_secrets)
   cJSON_AddNumberToObject(d, "brightness", a->display.brightness);
   cJSON_AddStringToObject(d, "baro", a->display.baro == LND_BARO_INHG ? "inhg" : "kpa");
   cJSON_AddStringToObject(d, "boost", a->display.boost == LND_BOOST_PSI ? "psi" : "bar");
+  cJSON_AddStringToObject(d, "temp", a->display.temp == LND_TEMP_F ? "f" : "c");
   cJSON_AddNumberToObject(d, "button_pin", a->display.button_pin);
   cJSON *lg = cJSON_AddObjectToObject(root, "log");
   static const char *const log_modes[] = {"manual", "boot", "condition"};

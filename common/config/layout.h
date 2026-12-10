@@ -10,7 +10,8 @@
 // {
 //   "version": 1,
 //   "signals": [
-//     { "name": "rpm", "title": "RPM", "unit": "rpm", "min": 0, "max": 8000, "decimals": 0, "pressure": "abs|boost" (kPa signals only),
+//     { "name": "rpm", "title": "RPM", "unit": "rpm", "min": 0, "max": 8000, "decimals": 0,
+//       "pressure": "abs|boost" (kPa signals only) or "temp": true (the value is °C),
 //       "zones": [ { "from": 6500, "to": 8000, "color": "#ff0000", "fill": true } ] }
 //   ],
 //   "screens": [
@@ -35,6 +36,9 @@
 //   "segments"  a row of lamps (shift light) lighting up with the value
 //   "value"     just the number
 //   "text"      a static label
+//   "pdm"       a PDM channel switch: the name, the current or the error, a tap turns the channel
+//               on/off ({"type": "pdm", "x": 4, "y": 4, "w": 194, "h": 112, "channel": 1}); it has
+//               no "signal", the channel names come from the PDM configuration (common/config/pdm.h)
 // Every widget can leave out any field: it takes the default of its type (the defaults are
 // in layout.c, parse_widget, and repeated by the web editor).
 //
@@ -59,6 +63,7 @@ typedef enum {
   LND_WIDGET_TEXT,
   LND_WIDGET_BAR,
   LND_WIDGET_SEGMENTS,
+  LND_WIDGET_PDM,
 } lnd_widget_type_t;
 
 typedef enum {
@@ -81,19 +86,21 @@ typedef struct {
   bool fill;      // a tile with zone_bg fills its background with this zone ("fill": false - only the number takes the colour)
 } lnd_zone_t;
 
-// What a signal measures, when the pressure units of the settings apply to it (units.h). The value in the
-// signal is always kPa; "abs" - absolute pressure (baro, MAP as is), "boost" - MAP shown against the atmosphere.
+// What a signal measures, when a unit conversion of the settings applies to it (units.h). The value
+// in the signal is always in the base unit: kPa for pressures ("abs" - absolute pressure, baro, MAP
+// as is; "boost" - MAP shown against the atmosphere), °C for temperatures.
 typedef enum {
-  LND_PRESSURE_NONE = 0,
-  LND_PRESSURE_ABS,
-  LND_PRESSURE_BOOST,
-} lnd_pressure_t;
+  LND_UNIT_NONE = 0,
+  LND_UNIT_PRESSURE_ABS,
+  LND_UNIT_PRESSURE_BOOST,
+  LND_UNIT_TEMP,
+} lnd_unit_kind_t;
 
 typedef struct {
   char name[16];
   char title[24];
   char unit[12];
-  lnd_pressure_t pressure;
+  lnd_unit_kind_t units;
   float min, max;
   uint8_t decimals;
   uint8_t zone_count;
@@ -170,12 +177,21 @@ typedef struct {
 } lnd_segments_t;
 
 typedef struct {
+  uint8_t border_w, radius;
+  uint32_t border_color;
+  char name_font[LND_FONT_NAME_LEN];
+  uint32_t name_color;
+  uint32_t on_color, off_color, err_color;  // the state bar: on / off / error (blink follows the physical output)
+} lnd_pdmw_t;
+
+typedef struct {
   lnd_widget_type_t type;
   int16_t x, y;
   uint16_t w, h;     // dial: w is the diameter; value: w is the text width
   char signal[16];
+  uint8_t channel;   // pdm: the channel number, 1..LND_PDM_CHANNELS
   char font[LND_FONT_NAME_LEN];  // value / text font; empty - default for the type
-  char text[24];     // text: the label; tile: the title (empty - the signal's)
+  char text[24];     // text: the label; tile: the title (empty - the signal's); pdm: the name (empty - the PDM config's)
   char unit[12];     // tile: unit (empty - the signal's)
   uint32_t color;    // text / value colour; bar: fill; segments: lit lamps
   uint32_t bg_color; // tile: panel; dial: disc; bar: empty part
@@ -188,6 +204,7 @@ typedef struct {
     lnd_dial_t dial;
     lnd_bar_t bar;
     lnd_segments_t seg;
+    lnd_pdmw_t pdm;
   };
 } lnd_widget_t;
 

@@ -115,7 +115,12 @@ static void touch_task(void *arg)
     {
       // a few empty reads in a row: the finger is up
       down = false;
-      switch (classify(lx - sx, ly - sy, now - t0))
+      const int dx = lx - sx, dy = ly - sy;
+      if (abs(dx) <= LND_TAP_MAX_PX && abs(dy) <= LND_TAP_MAX_PX && now - t0 <= LND_TAP_MAX_MS)
+      {
+        lnd_ui_tap(sx, sy);  // a tap, not a swipe: it goes to the widgets (the PDM switches)
+      }
+      else switch (classify(dx, dy, now - t0))
       {
       case GESTURE_LEFT:
         lnd_ui_screen_step(1);

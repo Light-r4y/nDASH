@@ -5,7 +5,7 @@ to the CAN preset in common/config/can_map_default.h.
 The layout is described here, in one place, with the palette and the helpers; the header is generated. Run it after
 changing the design:   python tools/mk_default_layout.py
 
-The limits of the firmware are checked here as well (14 live widgets and 2 dials on a screen, 16 signals).
+The limits of the firmware are checked here as well (16 live widgets and 2 dials on a screen, 16 signals).
 """
 import json
 import os
@@ -57,13 +57,13 @@ SIGNALS = [
     # the same MAP shown against the atmosphere; the range starts at -1 bar so that the dial labels are round numbers
     dict(name="boost", title="BOOST", unit="bar", pressure="boost", min=round(ATM - 100, 3), max=round(ATM + 150, 3),
          decimals=2, zones=[zone(round(ATM + 100, 3), round(ATM + 130, 3), AMBER, False), zone(round(ATM + 130, 3), round(ATM + 150, 3), RED)]),
-    dict(name="coolant", title="COOLANT", unit="°C", min=0, max=140, decimals=0,
+    dict(name="coolant", title="COOLANT", unit="°C", min=0, max=140, decimals=0, temp=True,
          zones=[zone(95, 102, AMBER, False), zone(102, 140, RED)]),
     dict(name="oil_press", title="OIL PRESS", unit="kPa", min=0, max=600, decimals=0,
          zones=[zone(0, 100, RED), zone(100, 180, AMBER, False)]),
-    dict(name="oil_temp", title="OIL TEMP", unit="°C", min=0, max=160, decimals=0,
+    dict(name="oil_temp", title="OIL TEMP", unit="°C", min=0, max=160, decimals=0, temp=True,
          zones=[zone(100, 110, AMBER, False), zone(110, 160, RED)]),
-    dict(name="iat", title="INTAKE", unit="°C", min=-40, max=120, decimals=0,
+    dict(name="iat", title="INTAKE", unit="°C", min=-40, max=120, decimals=0, temp=True,
          zones=[zone(45, 60, AMBER, False), zone(60, 120, RED)]),
     dict(name="fuel_press", title="FUEL PRESS", unit="kPa", min=0, max=600, decimals=0,
          zones=[zone(0, 200, RED), zone(200, 250, AMBER, False)]),
@@ -152,6 +152,16 @@ def screens():
     for i, (sig, ex) in enumerate([("oil_press", BAR_UNIT), ("oil_temp", {})]):
         w.append(tile_b(200 + 200 * i, 379, sig, **ex))
     s.append(dict(bg_color=BG, widgets=w))
+
+    # 4. PDM (style A): the 16 channels of the power distribution module as a 4 x 4 grid of switches
+    # (a tap turns a channel on/off). The names come from the PDM page of the web interface; the
+    # screen is dead weight until the PDM is enabled there.
+    w = []
+    for n in range(16):
+        w.append(dict(type="pdm", x=4 + 199 * (n % 4), y=4 + 117 * (n // 4), w=194, h=112, channel=n + 1,
+                      font="orbitron_36", color=TEXT, bg_color=PANEL, border_w=1, border_color=EDGE, radius=10,
+                      name_font="20", name_color=DIM, on_color=ACC_ELEC, off_color="#4a545f", err_color=RED))
+    s.append(dict(bg_color=BG, widgets=w))
     return s
 
 
@@ -161,7 +171,7 @@ def check(doc):
     for n, sc in enumerate(doc["screens"], 1):
         live = [x for x in sc["widgets"] if x["type"] not in ("text",)]
         dials = [x for x in sc["widgets"] if x["type"] == "dial"]
-        assert len(live) <= 14, (n, len(live))
+        assert len(live) <= 16, (n, len(live))
         assert len(dials) <= 2, n
         for x in sc["widgets"]:
             if x.get("signal"):
@@ -189,6 +199,7 @@ def main():
 //   1. Main   (style A) a tachometer with a picture needle and a shift light, five tiles on each side
 //   2. Tuning (style B) two analog gauges (boost, mixture) with neon needles and four tiles
 //   3. Drive  (style B) the rpm bar, the speed in big digits, five identical tiles in the bottom right corner
+//   4. PDM    (style A) the 16 channels of the power distribution module as switches (the PDM page of the web)
 // Colour zones are examples: set the limits of the engine on the "Signals" tab of the editor. A red zone fills the
 // panel of a tile, an amber one ("fill": false) colours the number.
 // Pressures: MAP and boost follow the pressure units of the settings; the sensors are shown in bar (value / 100).

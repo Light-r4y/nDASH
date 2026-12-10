@@ -3,6 +3,8 @@
 #include "fonts.h"
 #include "images.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
+#include "overlay.h"
+#include "pdm.h"
 #include "settings.h"
 #include "signals.h"
 #include "theme.h"
@@ -30,7 +32,7 @@ typedef struct {
   uint8_t decimals;
   const lnd_zone_t *zones;
   uint8_t zone_count;
-  lnd_pressure_t pressure;  // the pressure units of the settings apply (see units.h)
+  lnd_unit_kind_t units;  // the unit conversions of the settings apply (see units.h)
 } sig_t;
 
 typedef struct {
@@ -122,7 +124,7 @@ static void resolve_signal(const lnd_layout_t *l, const char *name, sig_t *out)
   out->decimals = d->decimals;
   out->zones = d->zones;
   out->zone_count = d->zone_count;
-  out->pressure = d->pressure;
+  out->units = d->units;
 }
 
 static int zone_index(const sig_t *s, float v)
@@ -332,9 +334,9 @@ static void build_dial(ui_screen_t *u, ui_widget_t *w, const lnd_widget_t *c)
     const float frac = nlab > 1 ? (float)(i * dl->major_every) / (float)(dl->ticks - 1) : 0;
     float x = (w->sig.min + (w->sig.max - w->sig.min) * frac) / dl->label_div;
     lnd_shown_t cv;
-    if (lnd_units_convert(w->sig.pressure, &s_units, w->sig.min + (w->sig.max - w->sig.min) * frac, &cv))
+    if (lnd_units_convert(w->sig.units, &s_units, w->sig.min + (w->sig.max - w->sig.min) * frac, w->sig.decimals, &cv))
     {
-      x = cv.value;  // a pressure scale is in the units of the settings, label_div does not apply
+      x = cv.value;  // a converted signal (pressure, temperature) has a scale in the units of the settings, label_div does not apply
     }
     snprintf(w->labels[i], sizeof(w->labels[i]), fabsf(x - roundf(x)) < 0.05f ? "%.0f" : "%.1f", (double)x);
     w->label_ptrs[i] = w->labels[i];
@@ -475,7 +477,7 @@ static void build_bar(ui_screen_t *u, ui_widget_t *w, const lnd_widget_t *c)
       char txt[16];
       float shown = m / b->mark_div;
       lnd_shown_t cv;
-      if (lnd_units_convert(w->sig.pressure, &s_units, m, &cv))
+      if (lnd_units_convert(w->sig.units, &s_units, m, w->sig.decimals, &cv))
       {
         shown = cv.value;
       }
@@ -531,6 +533,64 @@ static void build_segments(ui_screen_t *u, ui_widget_t *w, const lnd_widget_t *c
 }
 
 // ---------------------------------------------------------------------------
+// PDM channel: a panel with the channel name, the current or the error and a state bar;
+// a tap on it turns the channel on/off (lnd_screens_tap)
+// ---------------------------------------------------------------------------
+static void build_pdm(ui_screen_t *u, ui_widget_t *w, const lnd_widget_t *c)
+{
+  const lnd_pdmw_t *p = &c->pdm;
+  const int pad = 10;
+
+  lv_obj_t *box = lv_obj_create(u->scr);
+  w->box = box;
+  plain(box);
+  lv_obj_set_size(box, c->w, c->h);
+  lv_obj_set_pos(box, c->x, c->y);
+  lv_obj_set_style_radius(box, p->radius, 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(box, lv_color_hex(c->bg_color), 0);
+  lv_obj_set_style_border_width(box, p->border_w, 0);
+  lv_obj_set_style_border_color(box, lv_color_hex(p->border_color), 0);
+
+  // the state bar on the left edge
+  lv_obj_t *bar = lv_obj_create(box);
+  w->bar = bar;
+  plain(bar);
+  lv_obj_set_size(bar, 6, c->h - 2 * p->border_w);
+  lv_obj_align(bar, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(p->off_color), 0);
+
+  // the name: the widget's text, or the channel name of the PDM configuration
+  char name[LND_PDM_NAME_LEN];
+  if (c->text[0] != '\0')
+  {
+    strlcpy(name, c->text, sizeof(name));
+  }
+  else
+  {
+    lnd_pdm_config_t cfg;
+    lnd_pdm_get_config(&cfg);
+    strlcpy(name, cfg.names[c->channel - 1], sizeof(name));
+  }
+  lv_obj_t *nl = label(box, lnd_font_get(p->name_font), p->name_color, name);
+  lv_obj_align(nl, LV_ALIGN_TOP_LEFT, pad + 6, 6);
+
+  const int inner_w = (int)c->w - 2 * p->border_w - 2 * pad;
+  w->obj = label(box, lnd_font_get(c->font), c->color, "--");
+  lv_obj_set_size(w->obj, inner_w > 1 ? inner_w : 1, lv_font_get_line_height(lnd_font_get(c->font)));
+  lv_obj_set_style_text_align(w->obj, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(w->obj, LV_LABEL_LONG_MODE_CLIP);
+  lv_obj_align(w->obj, LV_ALIGN_CENTER, 3, 8);  // a bit right of centre: the state bar is on the left
+  tight_label(w->obj);
+  lv_obj_set_style_bg_opa(w->obj, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(w->obj, lv_color_hex(c->bg_color), 0);
+
+  w->unit_obj = label(box, lnd_font_get(p->name_font), p->name_color, "A");
+  lv_obj_align(w->unit_obj, LV_ALIGN_BOTTOM_RIGHT, -pad, -4);
+}
+
+// ---------------------------------------------------------------------------
 // Screen
 // ---------------------------------------------------------------------------
 static void destroy_screen(ui_screen_t *u)
@@ -583,7 +643,7 @@ static ui_screen_t *build_screen(const lnd_layout_t *layout, int index)
     w->cfg = c;
     w->zone = -2;
     w->key = w->key2 = INT32_MIN;
-    if (c->type != LND_WIDGET_TEXT)
+    if (c->type != LND_WIDGET_TEXT && c->type != LND_WIDGET_PDM)
     {
       resolve_signal(&u->layout, c->signal, &w->sig);
     }
@@ -603,6 +663,9 @@ static ui_screen_t *build_screen(const lnd_layout_t *layout, int index)
       break;
     case LND_WIDGET_SEGMENTS:
       build_segments(u, w, c);
+      break;
+    case LND_WIDGET_PDM:
+      build_pdm(u, w, c);
       break;
     case LND_WIDGET_TEXT:
       build_text(u, c);
@@ -693,13 +756,17 @@ static void set_number(ui_widget_t *w, lv_obj_t *obj, bool zone_color, uint32_t 
     shown = roundf(shown / c->round_step) * c->round_step;  // the key below then changes only when the rounded number does
   }
   lnd_shown_t cv;
-  if (ok && lnd_units_convert(w->sig.pressure, &s_units, v, &cv))
+  if (ok && lnd_units_convert(w->sig.units, &s_units, v, w->sig.decimals, &cv))
   {
-    shown = cv.value;  // pressure: the units of the settings, the widget's div and unit do not apply
+    shown = cv.value;  // a converted signal: the units of the settings, the widget's div and unit do not apply
     dec = cv.decimals;
+    if (w->sig.units == LND_UNIT_TEMP && c->decimals >= 0)
+    {
+      dec = c->decimals;  // a temperature keeps the signal's decimals, but the widget's own override still wins
+    }
     if (obj == w->obj && w->unit_obj != NULL && w->unit_now != cv.unit)
     {
-      w->unit_now = cv.unit;  // psi <-> inHg changes with the sign of the boost
+      w->unit_now = cv.unit;  // the unit changed (psi <-> inHg with the sign of the boost, °C <-> °F)
       lv_label_set_text_static(w->unit_obj, cv.unit);
     }
   }
@@ -828,6 +895,64 @@ static void update_segments(ui_widget_t *w)
   w->seg_shown = lit;
 }
 
+// The PDM channel: the current, or the error instead of it, the state bar; nothing is
+// touched while the reported state stays the same.
+static void update_pdm(ui_widget_t *w)
+{
+  const lnd_widget_t *c = w->cfg;
+  const lnd_pdmw_t *p = &c->pdm;
+  lnd_pdm_channel_t ch;
+  lnd_pdm_get_channel(c->channel, &ch);
+
+  int32_t key = INT32_MIN;  // no data
+  if (ch.valid)
+  {
+    int32_t da = (int32_t)lroundf(ch.current_a * 10.0f);  // 0.1 A steps
+    if (da > 0xFFFFF)
+    {
+      da = 0xFFFFF;
+    }
+    key = (int32_t)(((uint32_t)ch.on << 27) | ((uint32_t)ch.mode << 25) | ((uint32_t)ch.error << 23) | (uint32_t)da);
+  }
+  if (w->shown && key == w->key)
+  {
+    return;
+  }
+  w->shown = true;
+  w->key = key;
+
+  const bool err = ch.valid && ch.error != 0;
+  if (!ch.valid)
+  {
+    lv_label_set_text(w->obj, "--");
+  }
+  else if (err)
+  {
+    static const char *const errs[] = {"", "OVERLOAD", "OPEN", "SHORT"};  // lnd pdm error codes 1..3
+    lv_label_set_text(w->obj, errs[ch.error & 0x03]);
+  }
+  else
+  {
+    char txt[12];
+    snprintf(txt, sizeof(txt), "%.1f", (double)ch.current_a);
+    lv_label_set_text(w->obj, txt);
+  }
+  if (w->unit_obj != NULL)
+  {
+    if (ch.valid && !err)
+    {
+      lv_obj_clear_flag(w->unit_obj, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+      lv_obj_add_flag(w->unit_obj, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  const uint32_t accent = !ch.valid ? p->off_color : (err ? p->err_color : (ch.on ? p->on_color : p->off_color));
+  lv_obj_set_style_bg_color(w->bar, lv_color_hex(accent), 0);
+  lv_obj_set_style_text_color(w->obj, lv_color_hex(err ? p->err_color : c->color), 0);
+}
+
 void lnd_screens_update(void)
 {
   if (s_screen == NULL)
@@ -863,13 +988,52 @@ void lnd_screens_update(void)
   {
     const int i = (s_number_rr + k) % n;
     ui_widget_t *w = &s_screen->w[i];
-    if ((w->cfg->type == LND_WIDGET_TILE || w->cfg->type == LND_WIDGET_VALUE) &&
+    if ((w->cfg->type == LND_WIDGET_TILE || w->cfg->type == LND_WIDGET_VALUE || w->cfg->type == LND_WIDGET_PDM) &&
         (!w->shown || (int32_t)(now_ms - w->next_ms) >= 0))
     {
-      update_number(w);
+      if (w->cfg->type == LND_WIDGET_PDM)
+      {
+        update_pdm(w);
+      }
+      else
+      {
+        update_number(w);
+      }
       w->next_ms = now_ms + LND_NUMBER_UPDATE_MS;
       s_number_rr = (i + 1) % n;
       budget--;
     }
+  }
+}
+
+void lnd_screens_tap(int x, int y)
+{
+  if (s_screen == NULL)
+  {
+    return;
+  }
+  for (int i = 0; i < s_screen->w_count; i++)
+  {
+    const lnd_widget_t *c = s_screen->w[i].cfg;
+    if (c->type != LND_WIDGET_PDM || x < c->x || x >= (int)c->x + c->w || y < c->y || y >= (int)c->y + c->h)
+    {
+      continue;
+    }
+    const bool on = lnd_pdm_toggle(c->channel);
+    char name[LND_PDM_NAME_LEN];
+    if (c->text[0] != '\0')
+    {
+      strlcpy(name, c->text, sizeof(name));
+    }
+    else
+    {
+      lnd_pdm_config_t cfg;
+      lnd_pdm_get_config(&cfg);
+      strlcpy(name, cfg.names[c->channel - 1], sizeof(name));
+    }
+    char msg[LND_PDM_NAME_LEN + 8];
+    snprintf(msg, sizeof(msg), "%s: %s", name, on ? "ON" : "OFF");
+    lnd_ui_toast(msg);
+    return;
   }
 }

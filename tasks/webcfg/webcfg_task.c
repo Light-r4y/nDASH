@@ -37,6 +37,7 @@
 #include "logger_task.h"
 #include "media.h"
 #include "ota_page.h"
+#include "pdm.h"
 #include "settings.h"
 #include "signals.h"
 
@@ -1665,16 +1666,138 @@ static esp_err_t can_frames_handler(httpd_req_t *req)
 }
 
 // ---------------------------------------------------------------------------
-// Brightness and the Wi-Fi network
+// PDM: configuration, live state, channel commands
 // ---------------------------------------------------------------------------
+static esp_err_t pdm_get_handler(httpd_req_t *req)
+{
+  return send_json_heap(req, lnd_pdm_json_dup());
+}
+
+static esp_err_t pdm_post_handler(httpd_req_t *req)
+{
+  if (!check_auth(req))
+  {
+    return ESP_OK;
+  }
+  char *body = recv_body(req, LND_PDM_JSON_MAX);
+  if (body == NULL)
+  {
+    return ESP_OK;
+  }
+  esp_err_t err = lnd_pdm_apply_json(body);
+  free(body);
+  if (err == ESP_ERR_INVALID_ARG)
+  {
+    return send_text_err(req, "400 Bad Request", "Invalid PDM configuration");
+  }
+  if (err != ESP_OK)
+  {
+    return send_text_err(req, "500 Internal Server Error", "Save failed");
+  }
+  return send_json(req, JSON_OK);
+}
+
+static esp_err_t pdm_reset_handler(httpd_req_t *req)
+{
+  if (!check_auth(req))
+  {
+    return ESP_OK;
+  }
+  if (lnd_pdm_reset() != ESP_OK)
+  {
+    return send_text_err(req, "500 Internal Server Error", "Reset failed");
+  }
+  return send_json(req, JSON_OK);
+}
+
+// The live state: the system frame and every channel with its name.
+static esp_err_t pdm_state_handler(httpd_req_t *req)
+{
+  lnd_pdm_config_t cfg;
+  lnd_pdm_get_config(&cfg);
+  lnd_pdm_sys_t sys;
+  lnd_pdm_get_sys(&sys);
+  httpd_resp_set_type(req, "application/json");
+  char head[192];
+  int len = snprintf(head, sizeof(head),
+                     "{\"enabled\":%s,\"sys\":{\"valid\":%s,\"batt\":%.2f,\"a_sense\":%d,\"mcu\":%d,\"ext\":%d,"
+                     "\"faults\":%u,\"age\":%u},\"ch\":[",
+                     cfg.enabled ? "true" : "false", sys.valid ? "true" : "false", (double)sys.batt_v,
+                     (int)sys.a_sense, (int)sys.mcu_temp, (int)sys.ext_temp, (unsigned)sys.fault_mask,
+                     (unsigned)sys.age_ms);
+  httpd_resp_send_chunk(req, head, len);
+  for (int i = 1; i <= LND_PDM_CHANNELS; i++)
+  {
+    lnd_pdm_channel_t ch;
+    lnd_pdm_get_channel(i, &ch);
+    char name[LND_PDM_NAME_LEN];
+    strlcpy(name, cfg.names[i - 1], sizeof(name));
+    for (char *c = name; *c != '\0'; c++)
+    {
+      if (*c == '"' || *c == '\\')
+      {
+        *c = '\'';  // the name goes into JSON as is
+      }
+    }
+    char row[128];
+    len = snprintf(row, sizeof(row),
+                   "%s{\"ch\":%d,\"name\":\"%s\",\"valid\":%s,\"on\":%s,\"mode\":%u,\"err\":%u,\"a\":%.2f,\"age\":%u}",
+                   i > 1 ? "," : "", i, name, ch.valid ? "true" : "false", ch.on ? "true" : "false",
+                   (unsigned)ch.mode, (unsigned)ch.error, (double)ch.current_a, (unsigned)ch.age_ms);
+    httpd_resp_send_chunk(req, row, len);
+  }
+  httpd_resp_send_chunk(req, "]}", 2);
+  return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+// {"ch": 1..16, "on": true|false} - the same as a tap on the channel's widget.
+static esp_err_t pdm_set_handler(httpd_req_t *req)
+{
+  if (!check_auth(req))
+  {
+    return ESP_OK;
+  }
+  char *body = recv_body(req, 128);
+  if (body == NULL)
+  {
+    return ESP_OK;
+  }
+  cJSON *root = cJSON_Parse(body);
+  free(body);
+  if (root == NULL)
+  {
+    return send_text_err(req, "400 Bad Request", "Invalid JSON");
+  }
+  const cJSON *jch = cJSON_GetObjectItemCaseSensitive(root, "ch");
+  const cJSON *jon = cJSON_GetObjectItemCaseSensitive(root, "on");
+  lnd_pdm_config_t cfg;
+  lnd_pdm_get_config(&cfg);
+  if (!cJSON_IsNumber(jch) || jch->valuedouble < 1 || jch->valuedouble > LND_PDM_CHANNELS || !cJSON_IsBool(jon))
+  {
+    cJSON_Delete(root);
+    return send_text_err(req, "400 Bad Request", "Need \"ch\" (1..16) and \"on\"");
+  }
+  if (!cfg.enabled)
+  {
+    cJSON_Delete(root);
+    return send_text_err(req, "400 Bad Request", "The PDM is off (see the PDM page)");
+  }
+  lnd_pdm_set((int)jch->valuedouble, cJSON_IsTrue(jon));
+  cJSON_Delete(root);
+  return send_json(req, JSON_OK);  // can_task sends the control frame; the state catches up
+}
+
+// ---------------------------------------------------------------------------
+// Brightness and the Wi-Fi network
+// ---------------------------------------------------------------------------<system>167 lines read from file starting from line 1. Total lines in file: 166. Requested range complete. Effective max_chars: 100000. End of file reached.</system>
 static esp_err_t display_get_handler(httpd_req_t *req)
 {
   lnd_display_settings_t d;
   lnd_settings_get_display(&d);
   char json[160];
-  snprintf(json, sizeof(json), "{\"brightness\":%u,\"has_brightness\":%s,\"baro\":\"%s\",\"boost\":\"%s\",\"button_pin\":%u}",
+  snprintf(json, sizeof(json), "{\"brightness\":%u,\"has_brightness\":%s,\"baro\":\"%s\",\"boost\":\"%s\",\"temp\":\"%s\",\"button_pin\":%u}",
            (unsigned)d.brightness, LND_HAS_BRIGHTNESS ? "true" : "false", d.baro == LND_BARO_INHG ? "inhg" : "kpa",
-           d.boost == LND_BOOST_PSI ? "psi" : "bar", (unsigned)d.button_pin);
+           d.boost == LND_BOOST_PSI ? "psi" : "bar", d.temp == LND_TEMP_F ? "f" : "c", (unsigned)d.button_pin);
   return send_json(req, json);
 }
 
@@ -1697,9 +1820,10 @@ static esp_err_t display_post_handler(httpd_req_t *req)
   const cJSON *v = root ? cJSON_GetObjectItemCaseSensitive(root, "brightness") : NULL;
   const cJSON *baro = root ? cJSON_GetObjectItemCaseSensitive(root, "baro") : NULL;
   const cJSON *boost = root ? cJSON_GetObjectItemCaseSensitive(root, "boost") : NULL;
+  const cJSON *temp = root ? cJSON_GetObjectItemCaseSensitive(root, "temp") : NULL;
   const cJSON *pin = root ? cJSON_GetObjectItemCaseSensitive(root, "button_pin") : NULL;
   const bool brightness_given = v != NULL;
-  if (v == NULL && baro == NULL && boost == NULL && pin == NULL)
+  if (v == NULL && baro == NULL && boost == NULL && temp == NULL && pin == NULL)
   {
     cJSON_Delete(root);
     return send_text_err(req, "400 Bad Request", "Nothing to set");
@@ -1731,6 +1855,16 @@ static esp_err_t display_post_handler(httpd_req_t *req)
     {
       cJSON_Delete(root);
       return send_text_err(req, "400 Bad Request", "boost must be bar or psi");
+    }
+  }
+  if (temp != NULL)
+  {
+    if (cJSON_IsString(temp) && strcmp(temp->valuestring, "c") == 0) d.temp = LND_TEMP_C;
+    else if (cJSON_IsString(temp) && strcmp(temp->valuestring, "f") == 0) d.temp = LND_TEMP_F;
+    else
+    {
+      cJSON_Delete(root);
+      return send_text_err(req, "400 Bad Request", "temp must be c or f");
     }
   }
   if (pin != NULL)
@@ -1848,7 +1982,8 @@ static void start_http_server(void)
   esp_err_t err = httpd_start(&server, &cfg);
   if (err != ESP_OK)
   {
-    ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
+    ESP_LOGE(TAG, "httpd_start failed: %s (internal heap free %u, largest block %u)", esp_err_to_name(err),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     return;
   }
   // The specific handlers go before the "/*" pattern.
@@ -1894,6 +2029,11 @@ static void start_http_server(void)
       {.uri = "/api/can/map", .method = HTTP_POST, .handler = can_map_post_handler},
       {.uri = "/api/can/map/reset", .method = HTTP_POST, .handler = can_map_reset_handler},
       {.uri = "/api/can/frames", .method = HTTP_GET, .handler = can_frames_handler},
+      {.uri = "/api/pdm", .method = HTTP_GET, .handler = pdm_get_handler},
+      {.uri = "/api/pdm", .method = HTTP_POST, .handler = pdm_post_handler},
+      {.uri = "/api/pdm/reset", .method = HTTP_POST, .handler = pdm_reset_handler},
+      {.uri = "/api/pdm/state", .method = HTTP_GET, .handler = pdm_state_handler},
+      {.uri = "/api/pdm/set", .method = HTTP_POST, .handler = pdm_set_handler},
       {.uri = "/*", .method = HTTP_GET, .handler = www_get_handler},
   };
   for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
@@ -1947,9 +2087,6 @@ static void start_access_point(void)
   lnd_wifi_settings_t w;
   lnd_settings_get_wifi(&w);
 
-  ESP_ERROR_CHECK(esp_netif_init());
-  ESP_ERROR_CHECK(esp_event_loop_create_default());
-  esp_netif_create_default_wifi_ap();
   wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&init));
 
@@ -1983,8 +2120,6 @@ static void start_access_point(void)
   ESP_ERROR_CHECK(esp_wifi_start());
   ESP_LOGW(TAG, "Access point \"%s\" up, open http://192.168.4.1/", wc.ap.ssid);
 
-  start_http_server();
-
   // Only now are the network and the site ready - the screen shows the connection data.
   ap_set_state(LND_AP_UP, (const char *)wc.ap.ssid, wc.ap.authmode == WIFI_AUTH_OPEN ? "" : (const char *)wc.ap.password);
 }
@@ -1992,6 +2127,18 @@ static void start_access_point(void)
 static void webcfg_task(void *arg)
 {
   (void)arg;
+
+  // The network stack and the HTTP server come up right away, while the internal heap is still
+  // one big block: the httpd task needs LND_HTTPD_STACK bytes of CONTIGUOUS internal RAM, and by
+  // the time the access point is requested (a button hold, maybe hours after the boot) the heap
+  // is fragmented into pieces smaller than that and httpd_start fails with ESP_ERR_HTTPD_TASK
+  // (measured: 19 KB free, the largest block 7936). An idle server costs only its stack; the
+  // radio stays off - only the access point itself is brought up on request.
+  ESP_ERROR_CHECK(esp_netif_init());
+  ESP_ERROR_CHECK(esp_event_loop_create_default());
+  esp_netif_create_default_wifi_ap();
+  start_http_server();
+
   ESP_LOGI(TAG, "Web config task started, the access point is off");
 
   while (1)

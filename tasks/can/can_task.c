@@ -3,9 +3,11 @@
 #include "can_ids.h"
 #include "can_map.h"
 #include "conf.h"
+#include "pdm.h"
 #include "settings.h"
 #include "signals.h"
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_twai.h>
@@ -40,13 +42,14 @@ static volatile bool s_tx_allowed;  // node up and in "normal" mode
 // The ISR lets through only the IDs of the CAN table (so a busy bus does not wake the
 // task for frames nobody wants), unless the web sniffer asked to see everything. The
 // table is rebuilt in the task into the buffer the ISR is not using, then the pointer
-// is switched.
+// is switched. The PDM frames (base .. base + LND_PDM_CHANNELS of its configuration)
+// are in the filter too.
 typedef struct {
   uint8_t count;
   struct {
     uint32_t id;
     bool ext;
-  } f[LND_CAN_MAP_MAX];
+  } f[LND_CAN_MAP_MAX + LND_PDM_CHANNELS + 1];
 } id_filter_t;
 
 static id_filter_t s_filters[2];
@@ -252,7 +255,9 @@ typedef struct {
   int64_t last_ms;
 } sniff_slot_t;
 
-static sniff_slot_t s_sniff[LND_CAN_SNIFFER_MAX];
+// In PSRAM: ~2 KB that the internal RAM (Wi-Fi, httpd, the SD card DMA) needs more than the
+// sniffer does; only can_task touches it.
+static sniff_slot_t *s_sniff;
 static int s_sniff_count;
 static SemaphoreHandle_t s_sniff_mutex;
 
@@ -310,7 +315,8 @@ size_t lnd_can_sniffer_get(lnd_can_sniff_frame_t *out, size_t max)
 static lnd_can_map_t s_map;
 static int s_sig[LND_CAN_MAP_MAX];
 
-// Takes the current table: signals get their ids and timeouts, the ISR filter is rebuilt.
+// Takes the current table: signals get their ids and timeouts, the ISR filter is rebuilt
+// (the CAN table plus the PDM frames of its configuration).
 static void map_reload(void)
 {
   lnd_can_map_copy(&s_map);
@@ -333,6 +339,22 @@ static void map_reload(void)
     {
       next->f[next->count].id = s_map.e[i].id;
       next->f[next->count].ext = s_map.e[i].ext;
+      next->count++;
+    }
+  }
+  lnd_pdm_config_t pdm;
+  lnd_pdm_get_config(&pdm);
+  for (uint32_t id = pdm.base_id; pdm.enabled && id <= (uint32_t)pdm.base_id + LND_PDM_CHANNELS; id++)
+  {
+    bool seen = false;
+    for (int k = 0; k < next->count && !seen; k++)
+    {
+      seen = next->f[k].id == id && !next->f[k].ext;
+    }
+    if (!seen)
+    {
+      next->f[next->count].id = id;
+      next->f[next->count].ext = false;
       next->count++;
     }
   }
@@ -378,7 +400,7 @@ static void can_task(void *arg)
 {
   (void)arg;
   lnd_can_settings_t st;
-  uint32_t settings_gen = 0, map_gen = 0;
+  uint32_t settings_gen = 0, map_gen = 0, pdm_gen = 0;
   int64_t retry_ms = 0;
   lnd_can_settings_t running = {};  // what the node was started with
   bool node_up = false;
@@ -398,9 +420,10 @@ static void can_task(void *arg)
         retry_ms = 0;
       }
     }
-    if (map_gen != lnd_can_map_generation())
+    if (map_gen != lnd_can_map_generation() || pdm_gen != lnd_pdm_generation())
     {
       map_gen = lnd_can_map_generation();
+      pdm_gen = lnd_pdm_generation();
       map_reload();
     }
 
@@ -434,9 +457,24 @@ static void can_task(void *arg)
     if (xQueueReceive(s_rx_queue, &item, pdMS_TO_TICKS(LND_CAN_POLL_MS)) == pdTRUE)
     {
       sniffer_record(&item);
+      lnd_pdm_rx(item.id, item.data, item.length);  // takes only the frames of its configuration
       if (!lnd_signal_sim_is_enabled())
       {
         decode(&item);
+      }
+    }
+
+    // A queued PDM wish (the touch screen, the web): the control frame goes out here, from
+    // the task that owns the node; the protection-reset sequence is built by the pdm module.
+    uint16_t mask, value;
+    if (lnd_pdm_next_tx(now_ms(), &mask, &value))
+    {
+      const uint8_t data[4] = {(uint8_t)(mask >> 8), (uint8_t)mask, (uint8_t)(value >> 8), (uint8_t)value};
+      lnd_pdm_config_t pdm;
+      lnd_pdm_get_config(&pdm);
+      if (!lnd_can_send((uint32_t)pdm.base_id + LND_PDM_CONTROL_ID_OFFSET, data, sizeof(data), false))
+      {
+        ESP_LOGW(TAG, "PDM command not sent (listen-only or the bus is down)");
       }
     }
   }
@@ -446,7 +484,8 @@ void lnd_can_task_start(void)
 {
   s_node_mutex = xSemaphoreCreateMutex();
   s_sniff_mutex = xSemaphoreCreateMutex();
-  configASSERT(s_node_mutex != NULL && s_sniff_mutex != NULL);
+  s_sniff = heap_caps_malloc(sizeof(sniff_slot_t) * LND_CAN_SNIFFER_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  configASSERT(s_node_mutex != NULL && s_sniff_mutex != NULL && s_sniff != NULL);
 
   BaseType_t ok = xTaskCreatePinnedToCore(can_task, "can_task", LND_CAN_TASK_STACK, NULL, LND_CAN_TASK_PRIORITY, NULL,
                                           LND_CAN_TASK_CORE);

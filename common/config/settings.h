@@ -26,6 +26,7 @@
 // display.baro        "kpa" | "inhg": signals marked "pressure": "abs" (absolute pressure, kPa)
 // display.boost       "bar" | "psi": signals marked "pressure": "boost" (absolute MAP shown against the
 //                     atmosphere); in "psi" the vacuum is shown in inHg, see units.h
+// display.temp        "c" | "f": signals marked "temp": true (the value stays °C, see units.h)
 // log.mode            "manual" - only by the button of the web page "Logs"; "boot" - once after power-on,
 //                     as soon as the card is ready; "condition" - while the signal is above (op ">") or
 //                     below ("<") the value, and stop_delay seconds after that
@@ -55,10 +56,16 @@ typedef enum {
   LND_BOOST_PSI,
 } lnd_boost_unit_t;
 
+typedef enum {
+  LND_TEMP_C = 0,
+  LND_TEMP_F,
+} lnd_temp_unit_t;
+
 typedef struct {
   uint8_t brightness;  // %
   lnd_baro_unit_t baro;
   lnd_boost_unit_t boost;
+  lnd_temp_unit_t temp;
   uint8_t button_pin;  // GPIO of the button
 } lnd_display_settings_t;
 

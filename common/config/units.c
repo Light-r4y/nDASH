@@ -3,23 +3,24 @@
 #define KPA_TO_PSI 0.1450377f
 #define KPA_TO_INHG 0.2952999f
 
-bool lnd_units_convert(lnd_pressure_t kind, const lnd_display_settings_t *u, float kpa, lnd_shown_t *out)
+bool lnd_units_convert(lnd_unit_kind_t kind, const lnd_display_settings_t *u, float value, uint8_t sig_decimals,
+                       lnd_shown_t *out)
 {
   switch (kind)
   {
-    case LND_PRESSURE_ABS:
+    case LND_UNIT_PRESSURE_ABS:
       if (u->baro == LND_BARO_INHG)
       {
-        *out = (lnd_shown_t){kpa * KPA_TO_INHG, "inHg", 2};
+        *out = (lnd_shown_t){value * KPA_TO_INHG, "inHg", 2};
       }
       else
       {
-        *out = (lnd_shown_t){kpa, "kPa", 0};
+        *out = (lnd_shown_t){value, "kPa", 0};
       }
       return true;
-    case LND_PRESSURE_BOOST:
+    case LND_UNIT_PRESSURE_BOOST:
     {
-      const float gauge = kpa - LND_ATMOSPHERE_KPA;
+      const float gauge = value - LND_ATMOSPHERE_KPA;
       if (u->boost == LND_BOOST_PSI)
       {
         *out = gauge >= 0.0f ? (lnd_shown_t){gauge * KPA_TO_PSI, "psi", 1} : (lnd_shown_t){gauge * KPA_TO_INHG, "inHg", 1};
@@ -30,6 +31,10 @@ bool lnd_units_convert(lnd_pressure_t kind, const lnd_display_settings_t *u, flo
       }
       return true;
     }
+    case LND_UNIT_TEMP:
+      *out = u->temp == LND_TEMP_F ? (lnd_shown_t){value * 1.8f + 32.0f, "°F", sig_decimals}
+                                   : (lnd_shown_t){value, "°C", sig_decimals};
+      return true;
     default:
       return false;
   }
@@ -37,5 +42,5 @@ bool lnd_units_convert(lnd_pressure_t kind, const lnd_display_settings_t *u, flo
 
 bool lnd_units_differ(const lnd_display_settings_t *a, const lnd_display_settings_t *b)
 {
-  return a->baro != b->baro || a->boost != b->boost;
+  return a->baro != b->baro || a->boost != b->boost || a->temp != b->temp;
 }

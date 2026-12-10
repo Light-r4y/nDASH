@@ -146,6 +146,7 @@ function renderRows() {
       chk('signed', t('can_signed')) +
       n('factor', t('can_factor'), 'type="number" step="any"') + n('offset', t('can_offset'), 'type="number" step="any"') +
       n('timeout', t('can_timeout'), 'type="number" min="100" max="60000" step="100"') +
+      `<div class="sig-apply"><button class="btn btn-sm btn-accent" data-apply="${i}"><i class="fas fa-check me-1"></i>${t('can_apply')}</button></div>` +
       `</div></details>`;
   }).join('');
   showProblems(bad);
@@ -200,6 +201,12 @@ $('rows').addEventListener('input', (ev) => {
   renderBits(); updateMapState(); updateLive(); updateSniffer();
 });
 $('rows').addEventListener('click', (ev) => {
+  const ap = ev.target.closest('[data-apply]');   // the apply button of the card: the whole table is saved
+  if (ap) {
+    ev.preventDefault();
+    applyMap();
+    return;
+  }
   const del = ev.target.closest('[data-del]');
   if (del) {
     ev.preventDefault();                       // the button is inside <summary>: do not open or close the card
@@ -244,7 +251,8 @@ $('mapReload').onclick = () => {
   if (isDirty() && !confirm(t('ed_confirm_discard'))) return;
   loadMap();
 };
-$('mapApply').onclick = async () => {
+// Applies the whole table (the header button and the button of every card).
+async function applyMap() {
   const bad = validate();
   if (Object.keys(bad).length) {
     Object.keys(bad).forEach((i) => openRows.add(Number(i)));   // show what has to be fixed
@@ -255,7 +263,8 @@ $('mapApply').onclick = async () => {
   const text = toJson();
   const r = await api('POST', '/api/can/map', text);
   if (r.ok) { loaded = text; updateMapState(); toast(t('can_map_applied')); } else toast(t('can_err_apply') + ': ' + errText(r), false);
-};
+}
+$('mapApply').onclick = applyMap;
 $('mapReset').onclick = async () => {
   if (!confirm(t('can_preset_confirm'))) return;
   const r = await api('POST', '/api/can/map/reset');

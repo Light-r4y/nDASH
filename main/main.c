@@ -7,6 +7,7 @@
 #include "layout.h"
 #include "logger_task.h"
 #include "media.h"
+#include "pdm.h"
 #include "settings.h"
 #include "touch_task.h"
 #include "ui_task.h"
@@ -32,6 +33,7 @@ void app_main(void)
   lnd_settings_init();
   lnd_auth_init();
   lnd_can_map_init();
+  lnd_pdm_init();
   lnd_bench_cmds_init();
   lnd_layout_init();
   lnd_board_init();

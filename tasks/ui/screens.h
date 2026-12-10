@@ -20,6 +20,10 @@ int lnd_screens_current(void);
 // LVGL lock held.
 void lnd_screens_update(void);
 
+// A tap on the screen (touch_task -> ui_task): the PDM channel switch under the point is
+// toggled, anything else ignores it. LVGL lock held.
+void lnd_screens_tap(int x, int y);
+
 #ifdef __cplusplus
 } /*extern "C"*/
 #endif
