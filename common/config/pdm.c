@@ -423,7 +423,10 @@ bool lnd_pdm_toggle(int ch)
   }
   else
   {
-    on = !(st.valid && (st.mode == 1 || st.mode == 2));  // off (or unknown) -> on
+    // By the reported state: off (or no data) -> on; on or blinking -> off. A fault reports the
+    // wish (often still "on") while the output is physically off, so an error means "retry": the
+    // tap turns the channel on and the reset sequence (0, then 1) clears the protection latch.
+    on = !st.valid || st.error != 0 || st.mode == 0;
   }
   xSemaphoreGive(s_mutex);
   lnd_pdm_set(ch, on);

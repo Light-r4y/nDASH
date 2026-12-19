@@ -74,6 +74,9 @@
 // widgets of the current screen (the PDM channel switches, tasks/ui/screens.c).
 #define LND_TAP_MAX_PX 30
 #define LND_TAP_MAX_MS 600
+// Four taps in a row, each no farther than this from the previous one, bring the Wi-Fi
+// access point up (like holding the BOOT button); every tap still reaches the widgets.
+#define LND_QUAD_TAP_WINDOW_MS 1000
 #define LND_BRIGHTNESS_SWIPE_PCT 10
 #define LND_BRIGHTNESS_SAVE_DELAY_MS 3000
 
@@ -158,7 +161,7 @@
 #define LND_CAN_SNIFFER_ACTIVE_MS 3000
 
 // ------------------------------------------------------------------
-// PDM (Light-r4y's power distribution module): status frames are listened to and
+// PDM (the wifi-serv power distribution module): status frames are listened to and
 // on/off commands are sent by the protocol of its can_task (11-bit IDs):
 //   base     - system frame: batt_mV(u16 BE), a_sense(i16), mcu_C(i8), ext_C(i8), fault_mask(u16 BE)
 //   base+N   - channel N (1..16): flags(u8), current_mA(u16 BE);

@@ -3,6 +3,7 @@
 #include "conf.h"
 #include "settings.h"
 #include "ui_task.h"
+#include "webcfg_task.h"
 
 #include <esp_lcd_touch.h>
 #include <esp_log.h>
@@ -88,7 +89,8 @@ static void touch_task(void *arg)
 
   bool down = false;
   int sx = 0, sy = 0, lx = 0, ly = 0, lost = 0;
-  int64_t t0 = 0, brightness_changed_ms = 0;
+  int tap_count = 0;
+  int64_t t0 = 0, last_tap_ms = 0, brightness_changed_ms = 0;
   bool brightness_dirty = false;
   TickType_t last = xTaskGetTickCount();
 
@@ -119,23 +121,41 @@ static void touch_task(void *arg)
       if (abs(dx) <= LND_TAP_MAX_PX && abs(dy) <= LND_TAP_MAX_PX && now - t0 <= LND_TAP_MAX_MS)
       {
         lnd_ui_tap(sx, sy);  // a tap, not a swipe: it goes to the widgets (the PDM switches)
+        if (now - last_tap_ms > LND_QUAD_TAP_WINDOW_MS)
+        {
+          tap_count = 0;  // the pauses between the taps stretched: a new streak
+        }
+        last_tap_ms = now;
+        if (++tap_count >= 4)
+        {
+          tap_count = 0;
+          if (!lnd_webcfg_running())
+          {
+            ESP_LOGI(TAG, "quadruple tap - starting the access point");
+            lnd_webcfg_start();
+          }
+        }
       }
-      else switch (classify(dx, dy, now - t0))
+      else
       {
-      case GESTURE_LEFT:
-        lnd_ui_screen_step(1);
-        break;
-      case GESTURE_RIGHT:
-        lnd_ui_screen_step(-1);
-        break;
-      case GESTURE_UP:
-        change_brightness(LND_BRIGHTNESS_SWIPE_PCT, &brightness_dirty, &brightness_changed_ms);
-        break;
-      case GESTURE_DOWN:
-        change_brightness(-LND_BRIGHTNESS_SWIPE_PCT, &brightness_dirty, &brightness_changed_ms);
-        break;
-      default:
-        break;
+        tap_count = 0;  // only taps count towards the quadruple tap
+        switch (classify(dx, dy, now - t0))
+        {
+        case GESTURE_LEFT:
+          lnd_ui_screen_step(1);
+          break;
+        case GESTURE_RIGHT:
+          lnd_ui_screen_step(-1);
+          break;
+        case GESTURE_UP:
+          change_brightness(LND_BRIGHTNESS_SWIPE_PCT, &brightness_dirty, &brightness_changed_ms);
+          break;
+        case GESTURE_DOWN:
+          change_brightness(-LND_BRIGHTNESS_SWIPE_PCT, &brightness_dirty, &brightness_changed_ms);
+          break;
+        default:
+          break;
+        }
       }
     }
 

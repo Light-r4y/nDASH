@@ -4,7 +4,7 @@
 #include "esp_err.h"
 #include "conf.h"
 
-// PDM (Light-r4y's power distribution module, 16 channels): the configuration, the
+// PDM (the wifi-serv power distribution module, 16 channels): the configuration, the
 // state the CAN frames report and the on/off commands.
 //
 // The configuration lives in NVS as JSON (LND_PDM_NVS_KEY), the protocol constants and
@@ -92,8 +92,9 @@ void lnd_pdm_get_sys(lnd_pdm_sys_t *out);
 // last control frame of the dash already had the bit set, or none was sent yet).
 void lnd_pdm_set(int ch, bool on);
 
-// The opposite of what the channel reports (of the queued wish when there is no data).
-// Returns the requested state for the toast.
+// The channel switch of the touch screen (and of the web): off -> on, on/blinking -> off; a
+// fault means "on, but tripped", so it turns the channel on (with the protection-reset sequence).
+// Returns the requested state (for the web reply).
 bool lnd_pdm_toggle(int ch);
 
 // can_task drains the queue: true - a control frame (mask/value, one channel) is due and

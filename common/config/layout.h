@@ -88,12 +88,13 @@ typedef struct {
 
 // What a signal measures, when a unit conversion of the settings applies to it (units.h). The value
 // in the signal is always in the base unit: kPa for pressures ("abs" - absolute pressure, baro, MAP
-// as is; "boost" - MAP shown against the atmosphere), °C for temperatures.
+// as is; "boost" - MAP shown against the atmosphere), °C for temperatures, km/h for speed.
 typedef enum {
   LND_UNIT_NONE = 0,
   LND_UNIT_PRESSURE_ABS,
   LND_UNIT_PRESSURE_BOOST,
   LND_UNIT_TEMP,
+  LND_UNIT_SPEED,
 } lnd_unit_kind_t;
 
 typedef struct {

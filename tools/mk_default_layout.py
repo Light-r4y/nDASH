@@ -47,12 +47,12 @@ def zone(a, b, color, fill=True):
 
 
 ATM = 101.325
-# kPa signals with a "pressure" kind show in the units of the settings (units.h)
+# kPa signals with a "pressure" kind and km/h signals with "speed" show in the units of the settings (units.h)
 # Warnings (amber) colour the number, limits (red) fill the panel of a tile.
 SIGNALS = [
     dict(name="rpm", title="RPM", unit="rpm", min=0, max=8000, decimals=0,
          zones=[zone(6000, 6500, AMBER, False), zone(6500, 8000, RED)]),
-    dict(name="speed", title="SPEED", unit="km/h", min=0, max=240, decimals=0),
+    dict(name="speed", title="SPEED", unit="km/h", min=0, max=240, decimals=0, speed=True),
     dict(name="map", title="MAP", unit="kPa", pressure="abs", min=0, max=250, decimals=0),
     # the same MAP shown against the atmosphere; the range starts at -1 bar so that the dial labels are round numbers
     dict(name="boost", title="BOOST", unit="bar", pressure="boost", min=round(ATM - 100, 3), max=round(ATM + 150, 3),

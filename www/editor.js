@@ -252,11 +252,12 @@ function zoneOf(sd, v) {
   return null;
 }
 function zoneColour(sd, v) { const z = zoneOf(sd, v); return z ? z.color : null; }
-// The display units of the dash (Home page): the signals marked "pressure" or "temp" are shown in them, as on the dash (units.c).
-let units = { baro: 'kpa', boost: 'bar', temp: 'c' };
+// The display units of the dash (Home page): the signals marked "pressure", "temp" or "speed" are shown in them, as on the dash (units.c).
+let units = { baro: 'kpa', boost: 'bar', temp: 'c', speed: 'kmh' };
 function pconv(sd, kpa) {
   if (!sd) return null;
   if (sd.temp) return units.temp === 'f' ? { v: kpa * 1.8 + 32, unit: '°F', dec: sd.decimals || 0 } : { v: kpa, unit: '°C', dec: sd.decimals || 0 };
+  if (sd.speed) return units.speed === 'mph' ? { v: kpa * 0.6213712, unit: 'mph', dec: sd.decimals || 0 } : { v: kpa, unit: 'km/h', dec: sd.decimals || 0 };
   if (!sd.pressure) return null;
   if (sd.pressure === 'abs') return units.baro === 'inhg' ? { v: kpa * 0.2952999, unit: 'inHg', dec: 2 } : { v: kpa, unit: 'kPa', dec: 0 };
   const g = kpa - 101.325;
@@ -743,7 +744,8 @@ function panelSignals() {
       `<div class="col-12 d-flex flex-wrap gap-3">` +
       `<label class="form-check small mb-0" title="${t('ed_pressure_abs')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:pabs" ${s.pressure === 'abs' ? 'checked' : ''}> ${t('ed_pabs_short')}</label>` +
       `<label class="form-check small mb-0" title="${t('ed_pressure_boost')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:pboost" ${s.pressure === 'boost' ? 'checked' : ''}> ${t('ed_pboost_short')}</label>` +
-      `<label class="form-check small mb-0" title="${t('ed_temp')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:temp" ${s.temp ? 'checked' : ''}> ${t('ed_temp_short')}</label></div>` +
+      `<label class="form-check small mb-0" title="${t('ed_temp')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:temp" ${s.temp ? 'checked' : ''}> ${t('ed_temp_short')}</label>` +
+      `<label class="form-check small mb-0" title="${t('ed_speed')}"><input type="checkbox" class="form-check-input" data-k="g:${i}:speed" ${s.speed ? 'checked' : ''}> ${t('ed_speed_short')}</label></div>` +
       `</div>${nameBad ? `<div class="small text-danger mt-1">${t('ed_err_sig_name')}</div>` : ''}<div class="mt-2">${zones}` +
       `${(s.zones || []).length < 4 ? `<button class="btn btn-sm btn-outline-light" data-act="zoneAdd:${i}"><i class="fas fa-plus me-1"></i>${t('ed_add_zone')}</button>` : ''}</div></div>`;
   }).join('');
@@ -796,9 +798,10 @@ function setField(key, el) {
       if (v !== old) doc.screens.forEach((sc) => sc.widgets.forEach((w) => { if (w.signal === old) w.signal = v; }));   // widgets follow the rename
     } else if (parts[2] === 'min' || parts[2] === 'max' || parts[2] === 'decimals') s[parts[2]] = v === undefined ? 0 : v;
     else if (parts[2] === 'pabs' || parts[2] === 'pboost') {   // the conversions are exclusive: one signal - one kind
-      if (v) { s.pressure = parts[2] === 'pabs' ? 'abs' : 'boost'; delete s.temp; } else delete s.pressure;
+      if (v) { s.pressure = parts[2] === 'pabs' ? 'abs' : 'boost'; delete s.temp; delete s.speed; } else delete s.pressure;
     }
-    else if (parts[2] === 'temp') { if (v) { s.temp = true; delete s.pressure; } else delete s.temp; }
+    else if (parts[2] === 'temp') { if (v) { s.temp = true; delete s.pressure; delete s.speed; } else delete s.temp; }
+    else if (parts[2] === 'speed') { if (v) { s.speed = true; delete s.temp; delete s.pressure; } else delete s.speed; }
     else s[parts[2]] = v;
   } else if (parts[0] === 'z') {
     const z = doc.signals[Number(parts[1])].zones[Number(parts[2])];
@@ -901,7 +904,7 @@ async function load() {
   if (!r.ok) { toast(t('ed_err_load') + ': ' + errText(r), false); return; }
   doc = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
   const d = await api('GET', '/api/display');
-  if (d.ok) units = { baro: d.data.baro || 'kpa', boost: d.data.boost || 'bar', temp: d.data.temp || 'c' };
+  if (d.ok) units = { baro: d.data.baro || 'kpa', boost: d.data.boost || 'bar', temp: d.data.temp || 'c', speed: d.data.speed || 'kmh' };
   const m = await api('GET', '/api/media');
   mediaFiles = m.ok && m.data.files ? m.data.files.map((f) => f.name).filter((n) => n.endsWith('.bin')) : [];
   (m.ok && m.data.files ? m.data.files : []).forEach((f) => { mediaSizes[f.name] = f.size; });

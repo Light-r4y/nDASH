@@ -3,7 +3,6 @@
 #include "fonts.h"
 #include "images.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
-#include "overlay.h"
 #include "pdm.h"
 #include "settings.h"
 #include "signals.h"
@@ -760,9 +759,9 @@ static void set_number(ui_widget_t *w, lv_obj_t *obj, bool zone_color, uint32_t 
   {
     shown = cv.value;  // a converted signal: the units of the settings, the widget's div and unit do not apply
     dec = cv.decimals;
-    if (w->sig.units == LND_UNIT_TEMP && c->decimals >= 0)
+    if ((w->sig.units == LND_UNIT_TEMP || w->sig.units == LND_UNIT_SPEED) && c->decimals >= 0)
     {
-      dec = c->decimals;  // a temperature keeps the signal's decimals, but the widget's own override still wins
+      dec = c->decimals;  // a temperature / speed keeps the signal's decimals, but the widget's own override still wins
     }
     if (obj == w->obj && w->unit_obj != NULL && w->unit_now != cv.unit)
     {
@@ -1019,21 +1018,7 @@ void lnd_screens_tap(int x, int y)
     {
       continue;
     }
-    const bool on = lnd_pdm_toggle(c->channel);
-    char name[LND_PDM_NAME_LEN];
-    if (c->text[0] != '\0')
-    {
-      strlcpy(name, c->text, sizeof(name));
-    }
-    else
-    {
-      lnd_pdm_config_t cfg;
-      lnd_pdm_get_config(&cfg);
-      strlcpy(name, cfg.names[c->channel - 1], sizeof(name));
-    }
-    char msg[LND_PDM_NAME_LEN + 8];
-    snprintf(msg, sizeof(msg), "%s: %s", name, on ? "ON" : "OFF");
-    lnd_ui_toast(msg);
+    lnd_pdm_toggle(c->channel);  // no toast: the state bar and the current show the change
     return;
   }
 }

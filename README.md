@@ -22,7 +22,7 @@ and screens are switched with swipes.
 | 🖥️ | 800×480 RGB panel, LVGL 9, two frame buffers in PSRAM, no tearing |
 | 🎨 | Four ready screens out of the box (main, tuning, drive, PDM; the generator is `tools/mk_default_layout.py`). Screens built from a JSON layout: dials (background picture, needle line or picture, ticks, pivot), tiles, numbers, text, bars, segment strips; colours of a tile (background / accent / border) can follow the zone of its signal; a zone has a "panel" flag: a red limit fills the panel, an amber warning only colours the number |
 | 🔤 | 18 fonts of the RD set (Orbitron, Michroma, Russo One, Jura, Black Ops One, Segment7) flashed to the media partition; your own fonts and pictures are uploaded on the "Media" page |
-| 📏 | Units on the Home page: absolute pressure kPa / inHg, boost bar / psi (vacuum in inHg), temperature °C / °F; a signal opts in with the "Pressure" field or the "Temp" checkbox of the signal table |
+| 📏 | Units on the Home page: absolute pressure kPa / inHg, boost bar / psi (vacuum in inHg), temperature °C / °F, speed km/h / mph; a signal opts in with the "Pressure" field or the "Temp" / "Speed" checkbox of the signal table |
 | 👆 | GT911 touch: swipe left/right switches screens, brightness is remembered |
 | 🚌 | CAN (TWAI) reception with the rusEFI preset, signal table with zones and timeouts, web sniffer, demo generator |
 | 🧪 | **Bench**: rusEFI test commands from the web (coils, injectors, fuel pump, fans, relays, engine start/stop); sent at once, but refused while the engine is running; the table is editable |
@@ -157,6 +157,7 @@ idf.py -p COM9 flash monitor
 |---|---|
 | Swipe left / right | next / previous screen |
 | Tap on a PDM channel widget | switch the channel on/off |
+| Four quick taps | Wi-Fi access point (same as the button hold) |
 | Button, short press | brightness cycle: 100 → 60 → 30 → 10 → 100 % (remembered; the Waveshare 5" has no brightness control) |
 | Button, hold 2 s | Wi-Fi access point |
 | Button, hold 10 s | clear a forgotten settings password (a warning comes first) |

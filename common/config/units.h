@@ -9,15 +9,16 @@ extern "C" {
 #endif
 
 // Display units. The signals keep the base unit (the log and the CAN table too); only what is
-// shown is converted, per signal (lnd_signal_def_t.units: "pressure" / "temp" in the signal table)
-// and by the settings (display.baro, display.boost, display.temp):
+// shown is converted, per signal (lnd_signal_def_t.units: "pressure" / "temp" / "speed" in the
+// signal table) and by the settings (display.baro, display.boost, display.temp, display.speed):
 //   PRESSURE_ABS    absolute pressure: kPa or inHg
 //   PRESSURE_BOOST  the signal is the absolute MAP: it is shown against the atmosphere
 //                   (LND_ATMOSPHERE_KPA), in bar, or in psi with the vacuum (below the
 //                   atmosphere) in inHg and negative, as on a boost / vacuum gauge
 //   TEMP            the value is °C: shown as is, or as °F
+//   SPEED           the value is km/h: shown as is, or as mph
 // The decimals and the unit come from here; the widget's "div" and "unit" do not apply to such a
-// signal (for temperatures the decimals are the signal's own).
+// signal (for temperatures and speeds the decimals are the signal's own).
 
 #define LND_ATMOSPHERE_KPA 101.325f
 

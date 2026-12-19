@@ -64,7 +64,13 @@ static bool parse_signal(const cJSON *j, lnd_signal_def_t *d)
   get_bool(j, "temp", &temp);
   if (temp)
   {
-    d->units = LND_UNIT_TEMP;  // a signal is either a pressure or a temperature
+    d->units = LND_UNIT_TEMP;  // a signal is either a pressure, a temperature or a speed
+  }
+  bool speed = false;
+  get_bool(j, "speed", &speed);
+  if (speed)
+  {
+    d->units = LND_UNIT_SPEED;
   }
   get_float(j, "min", &d->min);
   get_float(j, "max", &d->max);

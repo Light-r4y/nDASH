@@ -1795,9 +1795,10 @@ static esp_err_t display_get_handler(httpd_req_t *req)
   lnd_display_settings_t d;
   lnd_settings_get_display(&d);
   char json[160];
-  snprintf(json, sizeof(json), "{\"brightness\":%u,\"has_brightness\":%s,\"baro\":\"%s\",\"boost\":\"%s\",\"temp\":\"%s\",\"button_pin\":%u}",
+  snprintf(json, sizeof(json), "{\"brightness\":%u,\"has_brightness\":%s,\"baro\":\"%s\",\"boost\":\"%s\",\"temp\":\"%s\",\"speed\":\"%s\",\"button_pin\":%u}",
            (unsigned)d.brightness, LND_HAS_BRIGHTNESS ? "true" : "false", d.baro == LND_BARO_INHG ? "inhg" : "kpa",
-           d.boost == LND_BOOST_PSI ? "psi" : "bar", d.temp == LND_TEMP_F ? "f" : "c", (unsigned)d.button_pin);
+           d.boost == LND_BOOST_PSI ? "psi" : "bar", d.temp == LND_TEMP_F ? "f" : "c",
+           d.speed == LND_SPEED_MPH ? "mph" : "kmh", (unsigned)d.button_pin);
   return send_json(req, json);
 }
 
@@ -1821,9 +1822,10 @@ static esp_err_t display_post_handler(httpd_req_t *req)
   const cJSON *baro = root ? cJSON_GetObjectItemCaseSensitive(root, "baro") : NULL;
   const cJSON *boost = root ? cJSON_GetObjectItemCaseSensitive(root, "boost") : NULL;
   const cJSON *temp = root ? cJSON_GetObjectItemCaseSensitive(root, "temp") : NULL;
+  const cJSON *speed = root ? cJSON_GetObjectItemCaseSensitive(root, "speed") : NULL;
   const cJSON *pin = root ? cJSON_GetObjectItemCaseSensitive(root, "button_pin") : NULL;
   const bool brightness_given = v != NULL;
-  if (v == NULL && baro == NULL && boost == NULL && temp == NULL && pin == NULL)
+  if (v == NULL && baro == NULL && boost == NULL && temp == NULL && speed == NULL && pin == NULL)
   {
     cJSON_Delete(root);
     return send_text_err(req, "400 Bad Request", "Nothing to set");
@@ -1865,6 +1867,16 @@ static esp_err_t display_post_handler(httpd_req_t *req)
     {
       cJSON_Delete(root);
       return send_text_err(req, "400 Bad Request", "temp must be c or f");
+    }
+  }
+  if (speed != NULL)
+  {
+    if (cJSON_IsString(speed) && strcmp(speed->valuestring, "kmh") == 0) d.speed = LND_SPEED_KMH;
+    else if (cJSON_IsString(speed) && strcmp(speed->valuestring, "mph") == 0) d.speed = LND_SPEED_MPH;
+    else
+    {
+      cJSON_Delete(root);
+      return send_text_err(req, "400 Bad Request", "speed must be kmh or mph");
     }
   }
   if (pin != NULL)
